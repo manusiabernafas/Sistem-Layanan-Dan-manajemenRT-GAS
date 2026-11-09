@@ -1,0 +1,312 @@
+<script>
+  /* =========================================================================
+     js_kas.html - Kas RT (overview), Pemasukan, Pengeluaran, Laporan Keuangan.
+     ========================================================================= */
+
+  var PEMASUKAN_KATEGORI = ['Jimpitan', 'Iuran', 'Donasi', 'Bantuan', 'Lainnya'];
+  var PENGELUARAN_KATEGORI = ['Kegiatan', 'Sosial', 'Kebersihan', 'Keamanan', 'Perbaikan', 'Administrasi', 'Konsumsi', 'Lainnya'];
+
+  function kasJenisBadge(jenis) {
+    return jenis === 'Pemasukan' ? '<span class="badge badge-green">Pemasukan</span>' : '<span class="badge badge-red">Pengeluaran</span>';
+  }
+
+  /* ------------------------------- Kas RT (overview) ------------------------------- */
+  var KasRtState = { page: 1, pageSize: 10, jenis: '', kategori: '', search: '' };
+
+  function renderKasRtPage() {
+    var canManage = hasAccess(App.user.role, 'kas', 2);
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Kas RT', 'Ringkasan kas dan seluruh transaksi keuangan RT', canManage ?
+      '<button class="btn btn-secondary" onclick="KasModule.openForm(\'Pemasukan\')"><i data-lucide="trending-up"></i> Pemasukan</button>' +
+      '<button class="btn btn-danger" onclick="KasModule.openForm(\'Pengeluaran\')"><i data-lucide="trending-down"></i> Pengeluaran</button>' : '') +
+      '<div class="grid grid-4" id="kasRtStats" style="margin-bottom:18px;">' +
+      '<div class="skeleton" style="height:92px;"></div><div class="skeleton" style="height:92px;"></div>' +
+      '<div class="skeleton" style="height:92px;"></div><div class="skeleton" style="height:92px;"></div></div>' +
+      '<div class="card"><div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="krSearchInput" placeholder="Cari sumber/tujuan atau keterangan..." value="' + escapeHtml(KasRtState.search) + '"></div>' +
+      '<select class="filter-select" id="krJenisFilter"><option value="">Semua Jenis</option><option value="Pemasukan">Pemasukan</option><option value="Pengeluaran">Pengeluaran</option></select>' +
+      '</div></div><div id="krTableWrap"><div class="skeleton" style="height:260px;"></div></div><div id="krPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+
+    document.getElementById('krSearchInput').addEventListener('input', debounce(function (e) { KasRtState.search = e.target.value; KasRtState.page = 1; KasRtModule.load(); }, 350));
+    document.getElementById('krJenisFilter').addEventListener('change', function (e) { KasRtState.jenis = e.target.value; KasRtState.page = 1; KasRtModule.load(); });
+
+    api('getSaldo').then(function (res) {
+      if (!res.success) return;
+      var d = res.data;
+      document.getElementById('kasRtStats').innerHTML =
+        statCard('landmark', 'blue', 'Saldo Awal', formatRupiah(d.saldo_awal)) +
+        statCard('trending-up', 'green', 'Total Pemasukan', formatRupiah(d.total_pemasukan)) +
+        statCard('trending-down', 'pink', 'Total Pengeluaran', formatRupiah(d.total_pengeluaran)) +
+        statCard('wallet', 'yellow', 'Saldo Akhir', formatRupiah(d.saldo));
+      if (window.lucide) lucide.createIcons();
+    });
+    KasRtModule.load();
+  }
+
+  var KasRtModule = {
+    load: function () {
+      var wrap = document.getElementById('krTableWrap');
+      if (!wrap) return;
+      var canManage = hasAccess(App.user.role, 'kas', 2);
+      api('getKasList', KasRtState).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var d = res.data;
+        if (d.total === 0) {
+          wrap.innerHTML = emptyStateHtml('wallet', 'Belum ada transaksi kas', 'Mulai catat pemasukan atau pengeluaran RT.', '');
+          document.getElementById('krPagination').innerHTML = '';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = kasTableHtml(d.data, canManage, 'KasRtModule');
+        document.getElementById('krPagination').innerHTML = renderPaginationHtml(d, 'KasRtModule.goToPage');
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    goToPage: function (p) { KasRtState.page = p; KasRtModule.load(); },
+    reload: function () { KasRtModule.load(); }
+  };
+
+  function kasTableHtml(rows, canManage, moduleName) {
+    return '<div class="table-wrap"><table class="data-table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Sumber/Tujuan</th><th class="text-right">Nominal</th>' + (canManage ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      rows.map(function (k) {
+        return '<tr><td>' + formatTanggalSingkatID(k.tanggal) + '</td><td>' + kasJenisBadge(k.jenis) + '</td><td>' + escapeHtml(k.kategori) + '</td>' +
+          '<td>' + escapeHtml(k.sumber_tujuan) + (k.keterangan ? '<div class="text-muted" style="font-size:11.5px;">' + escapeHtml(k.keterangan) + '</div>' : '') + '</td>' +
+          '<td class="text-right font-bold" style="color:' + (k.jenis === 'Pemasukan' ? '#2F7A53' : '#A33F3F') + ';">' + (k.jenis === 'Pemasukan' ? '+' : '-') + ' ' + formatRupiah(k.nominal) + '</td>' +
+          (canManage ? '<td><div class="cell-actions">' +
+            '<button class="btn btn-ghost btn-icon btn-sm" onclick="' + moduleName + '.openEdit(\'' + k.id + '\')"><i data-lucide="pencil"></i></button>' +
+            '<button class="btn btn-ghost btn-icon btn-sm" onclick="' + moduleName + '.confirmDelete(\'' + k.id + '\',\'' + jsAttr(k.sumber_tujuan) + '\')"><i data-lucide="trash-2" style="color:var(--danger);"></i></button></div></td>' : '') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  var KasModule = {
+    openForm: function (jenis, editData) {
+      var isEdit = !!editData;
+      var data = editData || {};
+      var kategoriOptions = jenis === 'Pemasukan' ? PEMASUKAN_KATEGORI : PENGELUARAN_KATEGORI;
+      var renderBody = function (kegiatanOptionsHtml) {
+        var body = '<form id="kasForm">' +
+          '<div class="form-row"><div class="form-group"><label class="form-label">Tanggal <span class="req">*</span></label><input type="date" class="form-control" id="k_tanggal" value="' + (data.tanggal || todayInputValue()) + '"></div>' +
+          '<div class="form-group"><label class="form-label">Kategori <span class="req">*</span></label><select class="form-control" id="k_kategori">' + selectOptionsHtml(kategoriOptions, data.kategori) + '</select></div></div>' +
+          '<div class="form-group"><label class="form-label">Nominal (Rp) <span class="req">*</span></label><input type="number" class="form-control" id="k_nominal" min="1" value="' + (data.nominal || '') + '"></div>' +
+          '<div class="form-group"><label class="form-label">' + (jenis === 'Pemasukan' ? 'Sumber Dana' : 'Tujuan Pengeluaran') + ' <span class="req">*</span></label><input class="form-control" id="k_sumber_tujuan" value="' + escapeHtml(data.sumber_tujuan || '') + '"></div>' +
+          (jenis === 'Pengeluaran' ? '<div class="form-group"><label class="form-label">Kegiatan Terkait</label><select class="form-control" id="k_kegiatan_id"><option value="">Tidak terkait kegiatan</option>' + kegiatanOptionsHtml + '</select></div>' : '') +
+          '<div class="form-group"><label class="form-label">Keterangan</label><textarea class="form-control" id="k_keterangan" rows="2">' + escapeHtml(data.keterangan || '') + '</textarea></div>' +
+          '</form>';
+        Modal.open((isEdit ? 'Edit ' : 'Catat ') + jenis, body,
+          '<button class="btn btn-outline" onclick="Modal.close()">Batal</button>' +
+          '<button class="btn btn-primary" id="kasSaveBtn"><i data-lucide="check"></i> Simpan</button>');
+        if (jenis === 'Pengeluaran') setVal('k_kegiatan_id', data.kegiatan_id || '');
+        if (window.lucide) lucide.createIcons();
+        document.getElementById('kasSaveBtn').addEventListener('click', function () { KasModule.save(jenis, isEdit ? data.id : null); });
+      };
+      if (jenis === 'Pengeluaran' && hasAccess(App.user.role, 'kegiatan', 1)) {
+        api('getKegiatanList', { page: 1, pageSize: 200 }).then(function (res) {
+          var opts = res.success ? res.data.data.map(function (k) { return '<option value="' + k.id + '">' + escapeHtml(k.nama_kegiatan) + ' - ' + formatTanggalSingkatID(k.tanggal) + '</option>'; }).join('') : '';
+          renderBody(opts);
+        });
+      } else {
+        renderBody('');
+      }
+    },
+    save: function (jenis, id) {
+      var payload = { tanggal: val('k_tanggal'), kategori: val('k_kategori'), nominal: val('k_nominal'), sumber_tujuan: val('k_sumber_tujuan'), keterangan: val('k_keterangan') };
+      if (jenis === 'Pengeluaran' && document.getElementById('k_kegiatan_id')) payload.kegiatan_id = val('k_kegiatan_id');
+      if (!payload.tanggal || !payload.kategori || !payload.nominal || !payload.sumber_tujuan) { showToast('Mohon lengkapi field wajib.', 'error'); return; }
+      if (Number(payload.nominal) <= 0) { showToast('Nominal harus lebih dari 0.', 'error'); return; }
+
+      var doSave = function () {
+        showLoading('Menyimpan transaksi...');
+        var call = id ? api('updateKas', id, payload) : (jenis === 'Pemasukan' ? api('addPemasukan', payload) : api('addPengeluaran', payload));
+        call.then(function (res) {
+          hideLoading();
+          if (res.success) {
+            showToast(res.message, 'success'); Modal.close();
+            KasRtModule.reload && KasRtModule.reload();
+            if (typeof PemasukanModule !== 'undefined') PemasukanModule.load();
+            if (typeof PengeluaranModule !== 'undefined') PengeluaranModule.load();
+          } else {
+            showToast(res.message, 'error');
+          }
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      };
+
+      if (jenis === 'Pengeluaran' && !id) {
+        Confirm.show('Yakin ingin mencatat pengeluaran ' + formatRupiah(payload.nominal) + '?', doSave, { title: 'Konfirmasi Pengeluaran', okLabel: 'Ya, Catat' });
+      } else {
+        doSave();
+      }
+    }
+  };
+
+  /* ------------------------------- Pemasukan ------------------------------- */
+  var PemasukanState = { page: 1, pageSize: 10, jenis: 'Pemasukan', kategori: '', search: '' };
+
+  function renderKasPemasukanPage() {
+    var canManage = hasAccess(App.user.role, 'kas', 2);
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Pemasukan Kas', 'Seluruh transaksi pemasukan kas RT', canManage ?
+      '<button class="btn btn-primary" onclick="KasModule.openForm(\'Pemasukan\')"><i data-lucide="plus"></i> Tambah Pemasukan</button>' : '') +
+      '<div class="card"><div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="pmSearchInput" placeholder="Cari sumber dana..." value="' + escapeHtml(PemasukanState.search) + '"></div>' +
+      '<select class="filter-select" id="pmKategoriFilter"><option value="">Semua Kategori</option>' + selectOptionsHtml(PEMASUKAN_KATEGORI, PemasukanState.kategori) + '</select>' +
+      '</div></div><div id="pmTableWrap"><div class="skeleton" style="height:260px;"></div></div><div id="pmPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    document.getElementById('pmSearchInput').addEventListener('input', debounce(function (e) { PemasukanState.search = e.target.value; PemasukanState.page = 1; PemasukanModule.load(); }, 350));
+    document.getElementById('pmKategoriFilter').addEventListener('change', function (e) { PemasukanState.kategori = e.target.value; PemasukanState.page = 1; PemasukanModule.load(); });
+    PemasukanModule.load();
+  }
+
+  var PemasukanModule = {
+    load: function () {
+      var wrap = document.getElementById('pmTableWrap');
+      if (!wrap) return;
+      var canManage = hasAccess(App.user.role, 'kas', 2);
+      api('getKasList', PemasukanState).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var d = res.data;
+        if (d.total === 0) {
+          wrap.innerHTML = emptyStateHtml('trending-up', 'Belum ada data pemasukan', 'Catat pemasukan kas pertama RT.',
+            canManage ? '<button class="btn btn-primary" onclick="KasModule.openForm(\'Pemasukan\')"><i data-lucide="plus"></i> Tambah Pemasukan</button>' : '');
+          document.getElementById('pmPagination').innerHTML = '';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = kasTableHtml(d.data, canManage, 'PemasukanModule');
+        document.getElementById('pmPagination').innerHTML = renderPaginationHtml(d, 'PemasukanModule.goToPage');
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    goToPage: function (p) { PemasukanState.page = p; PemasukanModule.load(); },
+    openEdit: function (id) {
+      api('getKasList', { page: 1, pageSize: 1000, jenis: 'Pemasukan' }).then(function (res) {
+        var item = res.success ? res.data.data.find(function (x) { return x.id === id; }) : null;
+        if (!item) { showToast('Data tidak ditemukan.', 'error'); return; }
+        KasModule.openForm('Pemasukan', item);
+      });
+    },
+    confirmDelete: function (id, label) {
+      Confirm.show('Transaksi "' + label + '" akan dihapus permanen.', function () {
+        showLoading('Menghapus data...');
+        api('deleteKas', id).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); PemasukanModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      }, { title: 'Hapus transaksi?' });
+    }
+  };
+
+  /* ------------------------------- Pengeluaran ------------------------------- */
+  var PengeluaranState = { page: 1, pageSize: 10, jenis: 'Pengeluaran', kategori: '', search: '' };
+
+  function renderKasPengeluaranPage() {
+    var canManage = hasAccess(App.user.role, 'kas', 2);
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Pengeluaran Kas', 'Seluruh transaksi pengeluaran kas RT', canManage ?
+      '<button class="btn btn-primary" onclick="KasModule.openForm(\'Pengeluaran\')"><i data-lucide="plus"></i> Tambah Pengeluaran</button>' : '') +
+      '<div class="card"><div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="pgSearchInput" placeholder="Cari tujuan pengeluaran..." value="' + escapeHtml(PengeluaranState.search) + '"></div>' +
+      '<select class="filter-select" id="pgKategoriFilter"><option value="">Semua Kategori</option>' + selectOptionsHtml(PENGELUARAN_KATEGORI, PengeluaranState.kategori) + '</select>' +
+      '</div></div><div id="pgTableWrap"><div class="skeleton" style="height:260px;"></div></div><div id="pgPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    document.getElementById('pgSearchInput').addEventListener('input', debounce(function (e) { PengeluaranState.search = e.target.value; PengeluaranState.page = 1; PengeluaranModule.load(); }, 350));
+    document.getElementById('pgKategoriFilter').addEventListener('change', function (e) { PengeluaranState.kategori = e.target.value; PengeluaranState.page = 1; PengeluaranModule.load(); });
+    PengeluaranModule.load();
+  }
+
+  var PengeluaranModule = {
+    load: function () {
+      var wrap = document.getElementById('pgTableWrap');
+      if (!wrap) return;
+      var canManage = hasAccess(App.user.role, 'kas', 2);
+      api('getKasList', PengeluaranState).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var d = res.data;
+        if (d.total === 0) {
+          wrap.innerHTML = emptyStateHtml('trending-down', 'Belum ada data pengeluaran', 'Catat pengeluaran kas pertama RT.',
+            canManage ? '<button class="btn btn-primary" onclick="KasModule.openForm(\'Pengeluaran\')"><i data-lucide="plus"></i> Tambah Pengeluaran</button>' : '');
+          document.getElementById('pgPagination').innerHTML = '';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = kasTableHtml(d.data, canManage, 'PengeluaranModule');
+        document.getElementById('pgPagination').innerHTML = renderPaginationHtml(d, 'PengeluaranModule.goToPage');
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    goToPage: function (p) { PengeluaranState.page = p; PengeluaranModule.load(); },
+    openEdit: function (id) {
+      api('getKasList', { page: 1, pageSize: 1000, jenis: 'Pengeluaran' }).then(function (res) {
+        var item = res.success ? res.data.data.find(function (x) { return x.id === id; }) : null;
+        if (!item) { showToast('Data tidak ditemukan.', 'error'); return; }
+        KasModule.openForm('Pengeluaran', item);
+      });
+    },
+    confirmDelete: function (id, label) {
+      Confirm.show('Transaksi "' + label + '" akan dihapus permanen.', function () {
+        showLoading('Menghapus data...');
+        api('deleteKas', id).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); PengeluaranModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      }, { title: 'Hapus transaksi?' });
+    }
+  };
+
+  /* ------------------------------- Laporan Keuangan ------------------------------- */
+  var LaporanKeuanganState = { bulan: currentMonthValue(), tahun: '', jenis: '', kategori: '' };
+
+  function renderLaporanKeuanganPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Laporan Keuangan RT', 'Rekapitulasi arus kas dan saldo periode tertentu', '') +
+      '<div class="card" style="margin-bottom:18px;"><div class="toolbar"><div class="toolbar-left">' +
+      '<input type="month" class="filter-select" id="lkBulanInput" value="' + LaporanKeuanganState.bulan + '">' +
+      '<select class="filter-select" id="lkJenisFilter"><option value="">Semua Jenis</option><option value="Pemasukan">Pemasukan</option><option value="Pengeluaran">Pengeluaran</option></select>' +
+      '</div><div style="display:flex;gap:8px;"><button class="btn btn-outline btn-sm" onclick="LaporanKeuanganModule.exportCsv()"><i data-lucide="download"></i> Export CSV</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="LaporanKeuanganModule.print()"><i data-lucide="printer"></i> Cetak Laporan</button></div></div></div>' +
+      '<div id="lkContent"><div class="skeleton" style="height:320px;"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    document.getElementById('lkBulanInput').addEventListener('change', function (e) { LaporanKeuanganState.bulan = e.target.value; LaporanKeuanganModule.load(); });
+    document.getElementById('lkJenisFilter').addEventListener('change', function (e) { LaporanKeuanganState.jenis = e.target.value; LaporanKeuanganModule.load(); });
+    LaporanKeuanganModule.load();
+  }
+
+  var LaporanKeuanganModule = {
+    load: function () {
+      var el = document.getElementById('lkContent');
+      api('getLaporanKeuangan', LaporanKeuanganState).then(function (res) {
+        if (!res.success) { el.innerHTML = '<div class="card">' + escapeHtml(res.message) + '</div>'; return; }
+        var d = res.data;
+        var summary = '<div class="grid grid-4" style="margin-bottom:18px;">' +
+          statCard('landmark', 'blue', 'Saldo Awal', formatRupiah(d.saldo_awal)) +
+          statCard('trending-up', 'green', 'Total Pemasukan', formatRupiah(d.total_pemasukan)) +
+          statCard('trending-down', 'pink', 'Total Pengeluaran', formatRupiah(d.total_pengeluaran)) +
+          statCard('wallet', 'yellow', 'Saldo Akhir', formatRupiah(d.saldo_akhir)) + '</div>';
+        var table = '<div class="card"><div class="card-title">Detail Transaksi</div>' +
+          (d.transaksi.length === 0 ? emptyStateHtml('file-text', 'Belum ada transaksi', 'Tidak ada transaksi kas pada periode ini.', '') :
+            '<div class="table-wrap"><table class="data-table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Sumber/Tujuan</th><th class="text-right">Nominal</th></tr></thead><tbody>' +
+              d.transaksi.map(function (k) {
+                return '<tr><td>' + formatTanggalSingkatID(k.tanggal) + '</td><td>' + kasJenisBadge(k.jenis) + '</td><td>' + escapeHtml(k.kategori) + '</td>' +
+                  '<td>' + escapeHtml(k.sumber_tujuan) + '</td><td class="text-right font-bold" style="color:' + (k.jenis === 'Pemasukan' ? '#2F7A53' : '#A33F3F') + ';">' +
+                  (k.jenis === 'Pemasukan' ? '+' : '-') + ' ' + formatRupiah(k.nominal) + '</td></tr>';
+              }).join('') + '</tbody></table></div>') + '</div>';
+        el.innerHTML = summary + table;
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    exportCsv: function () {
+      showLoading('Menyiapkan file CSV...');
+      api('exportCSV', 'keuangan', { bulan: LaporanKeuanganState.bulan }).then(function (res) {
+        hideLoading();
+        if (res.success) { downloadCSV(res.data.content, res.data.filename); showToast('Export berhasil.', 'success'); }
+        else showToast(res.message, 'error');
+      }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    },
+    print: function () {
+      var bulanLabel = new Date(LaporanKeuanganState.bulan + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+      triggerPrint(printHeaderDefault('Laporan Keuangan', bulanLabel));
+    }
+  };
+</script>

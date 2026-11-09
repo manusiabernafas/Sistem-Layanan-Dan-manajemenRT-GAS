@@ -1,0 +1,183 @@
+<!-- ======================= SETUP WIZARD ======================= -->
+<template id="tpl-setup-screen">
+  <div class="auth-screen">
+    <div class="auth-card setup-card">
+      <div class="auth-logo">
+        <div class="logo-badge"><i data-lucide="sparkles"></i></div>
+        <div>
+          <div class="auth-title">Selamat Datang di RT 05 Kwarasan</div>
+          <div class="auth-subtitle">Silakan lakukan pengaturan awal sebelum mulai digunakan</div>
+        </div>
+      </div>
+      <form id="setupForm">
+        <div class="form-group">
+          <label class="form-label">Nama RT <span class="req">*</span></label>
+          <input type="text" class="form-control" id="setup_rt_name" placeholder="RT 05" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Nama RW</label>
+            <input type="text" class="form-control" id="setup_rw_name" placeholder="RW 20">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Padukuhan / Dusun</label>
+            <input type="text" class="form-control" id="setup_dusun" placeholder="Kwarasan">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Kalurahan / Desa <span class="req">*</span></label>
+            <input type="text" class="form-control" id="setup_desa" placeholder="Nogotirto" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Kapanewon / Kecamatan <span class="req">*</span></label>
+            <input type="text" class="form-control" id="setup_kecamatan" placeholder="Gamping" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Kabupaten <span class="req">*</span></label>
+            <input type="text" class="form-control" id="setup_kabupaten" placeholder="Sleman" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Provinsi <span class="req">*</span></label>
+            <input type="text" class="form-control" id="setup_provinsi" placeholder="DI Yogyakarta" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Nama Ketua RT</label>
+            <input type="text" class="form-control" id="setup_nama_ketua">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Nama Bendahara</label>
+            <input type="text" class="form-control" id="setup_nama_bendahara">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Nama Sekretaris</label>
+            <input type="text" class="form-control" id="setup_nama_sekretaris">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Nominal Jimpitan Default (Rp)</label>
+            <input type="number" class="form-control" id="setup_jimpitan_nominal" value="1000" min="0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Saldo Awal Kas (Rp)</label>
+          <input type="number" class="form-control" id="setup_saldo_awal_kas" value="0" min="0">
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:20px 0;">
+        <p style="font-weight:700;font-size:13.5px;margin-bottom:12px;">Akun Admin Pertama</p>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Nama Lengkap Admin <span class="req">*</span></label>
+            <input type="text" class="form-control" id="setup_admin_nama" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Username Admin <span class="req">*</span></label>
+            <input type="text" class="form-control" id="setup_admin_username" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password Admin <span class="req">*</span></label>
+          <input type="password" class="form-control" id="setup_admin_password" minlength="6" required>
+          <div class="form-hint">Minimal 6 karakter. Password dapat diganti setelah login.</div>
+        </div>
+
+        <div id="setupError" class="hidden" style="background:var(--danger-bg);color:#A33F3F;padding:10px 14px;border-radius:10px;font-size:12.5px;margin-bottom:14px;"></div>
+        <button type="submit" class="btn btn-primary btn-block" id="setupSubmitBtn">
+          <i data-lucide="rocket"></i> Selesaikan Setup
+        </button>
+      </form>
+    </div>
+  </div>
+</template>
+
+<!-- ======================= APP SHELL ======================= -->
+<template id="tpl-app-shell">
+  <div class="app-shell">
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="logo-badge"><i data-lucide="home"></i></div>
+        <div>
+          <div class="brand-title">RT 05 Kwarasan</div>
+          <div class="brand-subtitle">Nogotirto, Gamping, Sleman</div>
+        </div>
+      </div>
+      <nav class="sidebar-nav" id="sidebarNav"></nav>
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div class="user-avatar" id="userAvatarInitial">?</div>
+          <div class="user-meta">
+            <div class="user-name" id="userChipName">-</div>
+            <div class="user-role" id="userChipRole">-</div>
+          </div>
+        </div>
+        <button class="btn btn-outline btn-block btn-sm" id="logoutBtn"><i data-lucide="log-out"></i> Keluar</button>
+        <div style="text-align:center;font-size:10.5px;color:var(--muted);margin-top:12px;line-height:1.5;">
+          &copy; 2026 RT 05 Kwarasan<br>Nogotirto, Gamping, Sleman
+        </div>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar no-print">
+        <div class="topbar-left">
+          <button class="menu-toggle" id="menuToggleBtn"><i data-lucide="menu"></i></button>
+          <div class="breadcrumb-title" id="topbarTitle">Dashboard</div>
+        </div>
+        <div class="topbar-right">
+          <button class="btn btn-ghost btn-icon" id="changePasswordBtn" title="Ubah Password"><i data-lucide="key-round"></i></button>
+        </div>
+      </header>
+      <main class="content" id="pageContent"></main>
+    </div>
+  </div>
+</template>
+
+<!-- ======================= MODAL & CONFIRM (single reusable instances) ======================= -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal-box" id="modalBox">
+    <div class="modal-header">
+      <h3 id="modalTitle">Judul</h3>
+      <button class="modal-close" id="modalCloseBtn"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-footer" id="modalFooter"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="confirmBackdrop">
+  <div class="modal-box modal-sm">
+    <div class="modal-body" style="padding-top:24px;">
+      <div class="confirm-icon" id="confirmIcon"><i data-lucide="alert-triangle"></i></div>
+      <h3 id="confirmTitle" style="margin-bottom:8px;">Apakah Anda yakin?</h3>
+      <p class="text-muted" id="confirmMessage" style="font-size:13px;">Data yang dihapus tidak dapat dikembalikan.</p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" id="confirmCancelBtn">Batal</button>
+      <button class="btn btn-danger-solid" id="confirmOkBtn">Hapus</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= CHANGE PASSWORD MODAL BODY TEMPLATE ======================= -->
+<template id="tpl-change-password-form">
+  <form id="changePasswordForm">
+    <div class="form-group">
+      <label class="form-label">Password Lama <span class="req">*</span></label>
+      <input type="password" class="form-control" id="cp_old" required>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Password Baru <span class="req">*</span></label>
+      <input type="password" class="form-control" id="cp_new" minlength="6" required>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Konfirmasi Password Baru <span class="req">*</span></label>
+      <input type="password" class="form-control" id="cp_confirm" minlength="6" required>
+    </div>
+  </form>
+</template>

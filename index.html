@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title><?= appName ?> - Sistem Administrasi RT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <script src="https://www.gstatic.com/charts/loader.js"></script>
+  <?!= include('css'); ?>
+</head>
+<body>
+
+  <!-- ======================= LOADING OVERLAY ======================= -->
+  <div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loadingText">Memuat...</div>
+  </div>
+
+  <!-- ======================= TOAST CONTAINER ======================= -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- ======================= APP ROOT ======================= -->
+  <div id="appRoot"></div>
+
+  <!-- ======================= TEMPLATES (dipakai JS, tidak dirender langsung) ======================= -->
+  <template id="tpl-auth-screen">
+    <div class="auth-screen">
+      <div class="auth-card">
+        <div class="auth-logo">
+          <div class="logo-badge"><i data-lucide="home"></i></div>
+          <div>
+            <div class="auth-title"><?= appName ?></div>
+            <div class="auth-subtitle"><?= appSubtitle ?></div>
+          </div>
+        </div>
+        <h1 class="auth-heading">Masuk ke Sistem</h1>
+        <p class="auth-desc">Silakan login menggunakan akun pengurus RT Anda.</p>
+        <form id="loginForm">
+          <div class="form-group">
+            <label class="form-label">Username <span class="req">*</span></label>
+            <div class="input-icon-wrap">
+              <i data-lucide="user"></i>
+              <input type="text" class="form-control" id="loginUsername" autocomplete="username" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password <span class="req">*</span></label>
+            <div class="input-icon-wrap">
+              <i data-lucide="lock"></i>
+              <input type="password" class="form-control" id="loginPassword" autocomplete="current-password" required>
+            </div>
+          </div>
+          <div id="loginError" class="hidden" style="background:var(--danger-bg);color:#A33F3F;padding:10px 14px;border-radius:10px;font-size:12.5px;margin-bottom:14px;"></div>
+          <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn">
+            <i data-lucide="log-in"></i> Masuk
+          </button>
+        </form>
+        <div class="auth-footer-text"><?= appFooter ?></div>
+      </div>
+    </div>
+  </template>
+
+  <?!= include('components'); ?>
+
+  <?!= include('js_core'); ?>
+  <?!= include('js_dashboard'); ?>
+  <?!= include('js_warga'); ?>
+  <?!= include('js_jimpitan'); ?>
+  <?!= include('js_kas'); ?>
+  <?!= include('js_kegiatan'); ?>
+  <?!= include('js_laporan'); ?>
+  <?!= include('js_settings'); ?>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      App.init();
+    });
+  </script>
+</body>
+</html>

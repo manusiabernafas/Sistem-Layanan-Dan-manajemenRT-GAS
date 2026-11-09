@@ -1,0 +1,142 @@
+<script>
+  /* =========================================================================
+     js_dashboard.html - Halaman utama: statistik, progres jimpitan, grafik
+     keuangan 6 bulan, aktivitas terbaru, kegiatan terdekat, quick action.
+     ========================================================================= */
+
+  function greetingText() {
+    var h = new Date().getHours();
+    var nama = App.user.nama;
+    if (h >= 4 && h < 11) return 'Selamat pagi, ' + nama;
+    if (h >= 11 && h < 15) return 'Selamat siang, ' + nama;
+    if (h >= 15 && h < 18) return 'Selamat sore, ' + nama;
+    return 'Selamat malam, ' + nama;
+  }
+
+  function renderDashboardPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML =
+      '<div class="greeting-banner"><div class="app-title">RT 05 Kwarasan</div><div class="app-subtitle">Nogotirto, Gamping, Sleman</div>' +
+      '<div class="greeting-line">' + greetingText() + '</div>' +
+      '<div class="greeting-date">' + formatTanggalID(todayInputValue()) + '</div></div>' +
+      skeletonCards(4);
+
+    api('getDashboardData').then(function (res) {
+      if (!res.success) { container.innerHTML = '<div class="card">' + escapeHtml(res.message) + '</div>'; return; }
+      var d = res.data;
+      var role = App.user.role;
+      var canWarga = hasAccess(role, 'warga', 2);
+      var canJimpitan = hasAccess(role, 'jimpitan', 2);
+      var canKas = hasAccess(role, 'kas', 2);
+      var canKegiatan = hasAccess(role, 'kegiatan', 2);
+
+      var quickActions = '';
+      if (canWarga) quickActions += '<button class="btn btn-outline" onclick="location.hash=\'#/warga/daftar\'"><i data-lucide="user-plus"></i> Tambah Warga</button>';
+      if (canJimpitan) quickActions += '<button class="btn btn-outline" onclick="location.hash=\'#/jimpitan/catat\'"><i data-lucide="square-check"></i> Catat Jimpitan</button>';
+      if (canKas) quickActions += '<button class="btn btn-outline" onclick="location.hash=\'#/kas/pemasukan\'"><i data-lucide="trending-up"></i> Catat Pemasukan</button>';
+      if (canKas) quickActions += '<button class="btn btn-outline" onclick="location.hash=\'#/kas/pengeluaran\'"><i data-lucide="trending-down"></i> Catat Pengeluaran</button>';
+      if (canKegiatan) quickActions += '<button class="btn btn-outline" onclick="location.hash=\'#/kegiatan/tambah\'"><i data-lucide="calendar-plus"></i> Tambah Kegiatan</button>';
+
+      var statCards = '<div class="grid grid-4">' +
+        statCard('users', 'blue', 'Total Kepala Keluarga', d.total_kk) +
+        statCard('user', 'green', 'Total Warga', d.total_warga) +
+        statCard('coins', 'yellow', 'Jimpitan Bulan Ini', formatRupiah(d.jimpitan_bulan_ini)) +
+        statCard('wallet', 'pink', 'Saldo Kas', formatRupiah(d.saldo_kas)) +
+        '</div>';
+
+      var jp = d.jimpitan_progress;
+      var jimpitanCard = '<div class="card">' +
+        '<div class="card-title">Jimpitan Bulan ' + escapeHtml(new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })) + '</div>' +
+        '<div style="font-size:26px;font-weight:800;margin-bottom:10px;">' + formatRupiah(d.jimpitan_bulan_ini) + '</div>' +
+        '<div class="progress-bar-track"><div class="progress-bar-fill" style="width:' + jp.persentase + '%;"></div></div>' +
+        '<p class="text-muted" style="margin-top:10px;font-size:12.5px;">' + jp.persentase + '% rumah sudah tercatat (' + jp.sudah + ' dari ' + jp.total_rumah + ' rumah)</p>' +
+        '<div style="display:flex;gap:18px;margin-top:14px;">' +
+        '<div><div class="stat-label">Sudah Setor</div><div class="font-bold" style="color:#2F7A53;">' + jp.sudah + ' rumah</div></div>' +
+        '<div><div class="stat-label">Belum Setor</div><div class="font-bold" style="color:#A33F3F;">' + jp.belum + ' rumah</div></div>' +
+        '</div></div>';
+
+      var keu = d.keuangan;
+      var keuanganCard = '<div class="card">' +
+        '<div class="card-title">Keuangan Bulan Ini</div>' +
+        '<div style="display:flex;gap:18px;margin-bottom:16px;flex-wrap:wrap;">' +
+        '<div><div class="stat-label">Pemasukan</div><div class="font-bold" style="color:#2F7A53;">' + formatRupiah(keu.pemasukan_bulan_ini) + '</div></div>' +
+        '<div><div class="stat-label">Pengeluaran</div><div class="font-bold" style="color:#A33F3F;">' + formatRupiah(keu.pengeluaran_bulan_ini) + '</div></div>' +
+        '<div><div class="stat-label">Saldo Bulan Ini</div><div class="font-bold">' + formatRupiah(keu.saldo_bulan_ini) + '</div></div>' +
+        '</div><div id="chartPemasukanPengeluaran" style="width:100%;height:240px;"></div></div>';
+
+      var aktivitasCard = '<div class="card"><div class="card-title">Aktivitas Terbaru</div>' +
+        (d.aktivitas_terbaru.length === 0 ? '<p class="text-muted" style="font-size:13px;">Belum ada aktivitas.</p>' :
+          d.aktivitas_terbaru.map(function (a) {
+            return '<div class="activity-item"><div class="activity-dot"></div><div><div class="activity-desc">' + escapeHtml(a.description) + '</div>' +
+              '<div class="activity-time">' + timeAgoID(a.timestamp) + '</div></div></div>';
+          }).join('')) + '</div>';
+
+      var kegiatanCard = '<div class="card"><div class="card-title">Kegiatan Terdekat</div>' +
+        (d.kegiatan_terdekat.length === 0 ? emptyStateHtml('calendar', 'Belum ada kegiatan mendatang', 'Tambahkan kegiatan RT berikutnya.',
+          canKegiatan ? '<button class="btn btn-primary btn-sm" onclick="location.hash=\'#/kegiatan/tambah\'"><i data-lucide="plus"></i> Tambah Kegiatan</button>' : '') :
+          d.kegiatan_terdekat.map(function (k) {
+            return '<div class="kegiatan-mini"><div class="kg-name">' + escapeHtml(k.nama_kegiatan) + '</div>' +
+              '<div class="kg-meta"><span><i data-lucide="calendar" style="width:12px;height:12px;vertical-align:-2px;"></i> ' + formatTanggalID(k.tanggal) + '</span>' +
+              (k.waktu ? '<span><i data-lucide="clock" style="width:12px;height:12px;vertical-align:-2px;"></i> ' + escapeHtml(k.waktu) + '</span>' : '') +
+              '<span><i data-lucide="map-pin" style="width:12px;height:12px;vertical-align:-2px;"></i> ' + escapeHtml(k.lokasi) + '</span></div></div>';
+          }).join('')) + '</div>';
+
+      container.innerHTML =
+        '<div class="greeting-banner"><div class="app-title">RT 05 Kwarasan</div><div class="app-subtitle">Nogotirto, Gamping, Sleman</div>' +
+        '<div class="greeting-line">' + greetingText() + '</div>' +
+        '<div class="greeting-date">' + formatTanggalID(todayInputValue()) + '</div></div>' +
+        statCards +
+        (quickActions ? '<div class="card" style="margin-top:18px;"><div class="card-title">Aksi Cepat</div><div class="quick-actions">' + quickActions + '</div></div>' : '') +
+        '<div class="grid grid-2" style="margin-top:18px;">' + jimpitanCard + keuanganCard + '</div>' +
+        '<div class="grid grid-2" style="margin-top:18px;">' + aktivitasCard + kegiatanCard + '</div>';
+
+      try { if (window.lucide) lucide.createIcons(); } catch (iconErr) { console.error('[dashboard] gagal render icon:', iconErr); }
+      try { drawKeuanganChart(d.chart_6_bulan); } catch (chartErr) { console.error('[dashboard] gagal render grafik:', chartErr); }
+    }).catch(function (err) {
+      container.innerHTML = '<div class="card">Gagal memuat data dashboard.<br><span class="text-muted" style="font-size:12px;">' + escapeHtml(err && err.message ? err.message : String(err)) + '</span></div>';
+      console.error('[dashboard] gagal memuat:', err);
+    });
+  }
+
+  function statCard(icon, color, label, value) {
+    return '<div class="stat-card"><div class="stat-icon ' + color + '"><i data-lucide="' + icon + '"></i></div>' +
+      '<div><div class="stat-label">' + escapeHtml(label) + '</div><div class="stat-value">' + value + '</div></div></div>';
+  }
+
+  function drawKeuanganChart(chartData) {
+    var el = document.getElementById('chartPemasukanPengeluaran');
+    if (!el) return;
+    if (!window.google || !google.charts || typeof google.charts.load !== 'function') {
+      el.innerHTML = '<p class="text-muted" style="font-size:12.5px;padding-top:20px;">Grafik tidak dapat dimuat.</p>';
+      return;
+    }
+    try {
+      google.charts.load('current', { packages: ['corechart'] });
+      google.charts.setOnLoadCallback(function () {
+        try {
+          var dataTable = new google.visualization.DataTable();
+          dataTable.addColumn('string', 'Bulan');
+          dataTable.addColumn('number', 'Pemasukan');
+          dataTable.addColumn('number', 'Pengeluaran');
+          chartData.forEach(function (row) { dataTable.addRow([row.bulan, row.pemasukan, row.pengeluaran]); });
+          var chart = new google.visualization.ColumnChart(el);
+          chart.draw(dataTable, {
+            legend: { position: 'top', textStyle: { color: '#667085', fontSize: 12 } },
+            colors: ['#7C9CB5', '#D97878'],
+            chartArea: { width: '92%', height: '75%' },
+            hAxis: { textStyle: { color: '#667085', fontSize: 11 } },
+            vAxis: { textStyle: { color: '#667085', fontSize: 11 }, format: 'short' },
+            backgroundColor: 'transparent',
+            fontName: 'Plus Jakarta Sans'
+          });
+        } catch (drawErr) {
+          console.error('[dashboard] gagal menggambar grafik:', drawErr);
+          el.innerHTML = '<p class="text-muted" style="font-size:12.5px;padding-top:20px;">Grafik tidak dapat dimuat.</p>';
+        }
+      });
+    } catch (loadErr) {
+      console.error('[dashboard] gagal load Google Charts:', loadErr);
+      el.innerHTML = '<p class="text-muted" style="font-size:12.5px;padding-top:20px;">Grafik tidak dapat dimuat.</p>';
+    }
+  }
+</script>

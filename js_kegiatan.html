@@ -1,0 +1,138 @@
+<script>
+  /* =========================================================================
+     js_kegiatan.html - Daftar Kegiatan, Tambah Kegiatan, Detail Kegiatan.
+     ========================================================================= */
+
+  var KEGIATAN_STATUS_OPTIONS = ['Rencana', 'Berjalan', 'Selesai', 'Dibatalkan'];
+  var KegiatanState = { page: 1, pageSize: 10, search: '', status: '' };
+
+  function kegiatanStatusBadge(status) {
+    var map = { Rencana: 'blue', Berjalan: 'yellow', Selesai: 'green', Dibatalkan: 'gray' };
+    return '<span class="badge badge-' + (map[status] || 'gray') + '">' + escapeHtml(status) + '</span>';
+  }
+
+  function renderKegiatanDaftarPage(openAddModal) {
+    var canManage = hasAccess(App.user.role, 'kegiatan', 2);
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Daftar Kegiatan', 'Kelola kegiatan dan agenda RT 05 Kwarasan', canManage ?
+      '<button class="btn btn-primary" onclick="KegiatanModule.openAdd()"><i data-lucide="calendar-plus"></i> Tambah Kegiatan</button>' : '') +
+      '<div class="card"><div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="ktSearchInput" placeholder="Cari nama kegiatan..." value="' + escapeHtml(KegiatanState.search) + '"></div>' +
+      '<select class="filter-select" id="ktStatusFilter"><option value="">Semua Status</option>' + selectOptionsHtml(KEGIATAN_STATUS_OPTIONS, KegiatanState.status) + '</select>' +
+      '</div></div><div id="ktTableWrap"><div class="skeleton" style="height:260px;"></div></div><div id="ktPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+
+    document.getElementById('ktSearchInput').addEventListener('input', debounce(function (e) { KegiatanState.search = e.target.value; KegiatanState.page = 1; KegiatanModule.load(); }, 350));
+    document.getElementById('ktStatusFilter').addEventListener('change', function (e) { KegiatanState.status = e.target.value; KegiatanState.page = 1; KegiatanModule.load(); });
+    KegiatanModule.load();
+    if (openAddModal && canManage) KegiatanModule.openAdd();
+  }
+
+  var KegiatanModule = {
+    load: function () {
+      var wrap = document.getElementById('ktTableWrap');
+      var canManage = hasAccess(App.user.role, 'kegiatan', 2);
+      api('getKegiatanList', KegiatanState).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var d = res.data;
+        if (d.total === 0) {
+          wrap.innerHTML = emptyStateHtml('calendar-days', 'Belum ada kegiatan', 'Mulai dengan menambahkan kegiatan RT pertama.',
+            canManage ? '<button class="btn btn-primary" onclick="KegiatanModule.openAdd()"><i data-lucide="calendar-plus"></i> Tambah Kegiatan</button>' : '');
+          document.getElementById('ktPagination').innerHTML = '';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Nama Kegiatan</th><th>Tanggal</th><th>Lokasi</th><th>Penanggung Jawab</th><th class="text-right">Anggaran</th><th>Status</th><th></th></tr></thead><tbody>' +
+          d.data.map(function (k) {
+            return '<tr><td class="font-bold">' + escapeHtml(k.nama_kegiatan) + '</td><td>' + formatTanggalSingkatID(k.tanggal) + (k.waktu ? ' ' + escapeHtml(k.waktu) : '') + '</td>' +
+              '<td>' + escapeHtml(k.lokasi) + '</td><td>' + escapeHtml(k.penanggung_jawab) + '</td><td class="text-right">' + formatRupiah(k.anggaran) + '</td>' +
+              '<td>' + kegiatanStatusBadge(k.status) + '</td>' +
+              '<td><div class="cell-actions">' +
+              '<button class="btn btn-ghost btn-icon btn-sm" onclick="KegiatanModule.openDetail(\'' + k.id + '\')" title="Detail"><i data-lucide="eye"></i></button>' +
+              (canManage ? '<button class="btn btn-ghost btn-icon btn-sm" onclick="KegiatanModule.openEdit(\'' + k.id + '\')" title="Edit"><i data-lucide="pencil"></i></button>' +
+                '<button class="btn btn-ghost btn-icon btn-sm" onclick="KegiatanModule.confirmDelete(\'' + k.id + '\',\'' + jsAttr(k.nama_kegiatan) + '\')" title="Hapus"><i data-lucide="trash-2" style="color:var(--danger);"></i></button>' : '') +
+              '</div></td></tr>';
+          }).join('') + '</tbody></table></div>';
+        document.getElementById('ktPagination').innerHTML = renderPaginationHtml(d, 'KegiatanModule.goToPage');
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    goToPage: function (p) { KegiatanState.page = p; KegiatanModule.load(); },
+    openAdd: function () { KegiatanModule.openForm(null); },
+    openEdit: function (id) {
+      api('getKegiatanDetail', id).then(function (res) {
+        if (!res.success) { showToast(res.message, 'error'); return; }
+        KegiatanModule.openForm(res.data);
+      });
+    },
+    openForm: function (data) {
+      var isEdit = !!data;
+      data = data || {};
+      var body = '<form id="kegiatanForm">' +
+        '<div class="form-group"><label class="form-label">Nama Kegiatan <span class="req">*</span></label><input class="form-control" id="kg_nama" value="' + escapeHtml(data.nama_kegiatan || '') + '" required></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Tanggal <span class="req">*</span></label><input type="date" class="form-control" id="kg_tanggal" value="' + (data.tanggal || todayInputValue()) + '"></div>' +
+        '<div class="form-group"><label class="form-label">Waktu</label><input type="time" class="form-control" id="kg_waktu" value="' + escapeHtml(data.waktu || '') + '"></div></div>' +
+        '<div class="form-group"><label class="form-label">Lokasi <span class="req">*</span></label><input class="form-control" id="kg_lokasi" value="' + escapeHtml(data.lokasi || '') + '" required></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Penanggung Jawab <span class="req">*</span></label><input class="form-control" id="kg_pj" value="' + escapeHtml(data.penanggung_jawab || '') + '" required></div>' +
+        '<div class="form-group"><label class="form-label">Anggaran (Rp)</label><input type="number" class="form-control" id="kg_anggaran" min="0" value="' + (data.anggaran || 0) + '"></div></div>' +
+        '<div class="form-group"><label class="form-label">Status <span class="req">*</span></label><select class="form-control" id="kg_status">' + selectOptionsHtml(KEGIATAN_STATUS_OPTIONS, data.status || 'Rencana') + '</select></div>' +
+        '<div class="form-group"><label class="form-label">Deskripsi</label><textarea class="form-control" id="kg_deskripsi" rows="3">' + escapeHtml(data.deskripsi || '') + '</textarea></div>' +
+        '</form>';
+      Modal.open(isEdit ? 'Edit Kegiatan' : 'Tambah Kegiatan', body,
+        '<button class="btn btn-outline" onclick="Modal.close()">Batal</button>' +
+        '<button class="btn btn-primary" id="kegiatanSaveBtn"><i data-lucide="check"></i> Simpan</button>');
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('kegiatanSaveBtn').addEventListener('click', function () { KegiatanModule.save(isEdit ? data.id : null); });
+    },
+    save: function (id) {
+      var payload = {
+        nama_kegiatan: val('kg_nama'), tanggal: val('kg_tanggal'), waktu: val('kg_waktu'), lokasi: val('kg_lokasi'),
+        penanggung_jawab: val('kg_pj'), anggaran: val('kg_anggaran'), status: val('kg_status'), deskripsi: val('kg_deskripsi')
+      };
+      if (!payload.nama_kegiatan || !payload.tanggal || !payload.lokasi || !payload.penanggung_jawab) { showToast('Mohon lengkapi field wajib.', 'error'); return; }
+      var btn = document.getElementById('kegiatanSaveBtn');
+      btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Menyimpan...';
+      var call = id ? api('updateKegiatan', id, payload) : api('addKegiatan', payload);
+      call.then(function (res) {
+        btn.disabled = false; btn.innerHTML = '<i data-lucide="check"></i> Simpan';
+        if (res.success) { showToast(res.message, 'success'); Modal.close(); KegiatanModule.load(); }
+        else showToast(res.message, 'error');
+      }).catch(function () { btn.disabled = false; showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    },
+    openDetail: function (id) {
+      api('getKegiatanDetail', id).then(function (res) {
+        if (!res.success) { showToast(res.message, 'error'); return; }
+        var k = res.data;
+        var body = '<div style="margin-bottom:16px;">' +
+          detailRow('Nama Kegiatan', k.nama_kegiatan) + detailRow('Tanggal', formatTanggalID(k.tanggal)) +
+          detailRow('Waktu', k.waktu || '-') + detailRow('Lokasi', k.lokasi) +
+          detailRow('Penanggung Jawab', k.penanggung_jawab) + detailRow('Anggaran', formatRupiah(k.anggaran)) +
+          detailRow('Status', k.status) + detailRow('Deskripsi', k.deskripsi || '-') + '</div>' +
+          '<div class="card" style="background:var(--bg);box-shadow:none;">' +
+          '<div class="card-title">Pengeluaran Kegiatan</div>' +
+          '<div style="font-size:20px;font-weight:800;margin-bottom:8px;">' + formatRupiah(k.pengeluaran_total) + '</div>' +
+          (k.pengeluaran_transaksi.length === 0 ? '<p class="text-muted" style="font-size:12.5px;">Belum ada pengeluaran kas yang terhubung dengan kegiatan ini.</p>' :
+            k.pengeluaran_transaksi.map(function (t) {
+              return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px;">' +
+                '<span>' + formatTanggalSingkatID(t.tanggal) + ' - ' + escapeHtml(t.keterangan || '-') + '</span><span class="font-bold">' + formatRupiah(t.nominal) + '</span></div>';
+            }).join('')) + '</div>';
+        Modal.open('Detail Kegiatan', body, '<button class="btn btn-outline" onclick="Modal.close()">Tutup</button>');
+      });
+    },
+    confirmDelete: function (id, nama) {
+      Confirm.show('Kegiatan "' + nama + '" akan dihapus permanen.', function () {
+        showLoading('Menghapus data...');
+        api('deleteKegiatan', id).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); KegiatanModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      }, { title: 'Hapus kegiatan?' });
+    }
+  };
+
+  function detailRow(label, value) {
+    return '<div style="display:flex;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">' +
+      '<div style="width:170px;color:var(--muted);flex-shrink:0;">' + escapeHtml(label) + '</div><div class="font-bold">' + escapeHtml(String(value)) + '</div></div>';
+  }
+</script>

@@ -1,0 +1,326 @@
+<script>
+  /* =========================================================================
+     js_jimpitan.html - Catat Jimpitan (input cepat), Rekap Jimpitan (dengan
+     grafik bulanan), dan Riwayat Jimpitan.
+     ========================================================================= */
+
+  function currentMonthValue() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  }
+
+  /* ------------------------------- Catat Jimpitan (Input Cepat) ------------------------------- */
+  var JimpitanCatatState = { tanggal: todayInputValue(), petugas: '', rows: [], defaultNominal: 1000 };
+
+  function renderJimpitanCatatPage() {
+    JimpitanCatatState.petugas = App.user.nama;
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Catat Jimpitan', 'Pencatatan jimpitan harian per rumah', '') +
+      '<div class="card">' +
+      '<div class="form-row" style="margin-bottom:16px;">' +
+      '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" class="form-control" id="jcTanggal" value="' + JimpitanCatatState.tanggal + '"></div>' +
+      '<div class="form-group"><label class="form-label">Petugas</label><input type="text" class="form-control" id="jcPetugas" value="' + escapeHtml(JimpitanCatatState.petugas) + '"></div>' +
+      '</div>' +
+      '<div class="toolbar"><div class="toolbar-left"><span class="text-muted" id="jcSummary" style="font-size:12.5px;"></span></div>' +
+      '<div style="display:flex;gap:8px;"><button class="btn btn-outline btn-sm" onclick="JimpitanCatatModule.checkAll()"><i data-lucide="check-check"></i> Centang Semua Sudah Setor</button>' +
+      '<button class="btn btn-primary btn-sm" id="jcSaveBtn" onclick="JimpitanCatatModule.save()"><i data-lucide="save"></i> Simpan Jimpitan</button></div></div>' +
+      '<div id="jcTableWrap"><div class="skeleton" style="height:280px;"></div></div>' +
+      '</div>';
+    if (window.lucide) lucide.createIcons();
+
+    document.getElementById('jcTanggal').addEventListener('change', function (e) {
+      JimpitanCatatState.tanggal = e.target.value; JimpitanCatatModule.load();
+    });
+    document.getElementById('jcPetugas').addEventListener('input', function (e) { JimpitanCatatState.petugas = e.target.value; });
+
+    JimpitanCatatModule.load();
+  }
+
+  var JimpitanCatatModule = {
+    load: function () {
+      var wrap = document.getElementById('jcTableWrap');
+      wrap.innerHTML = '<div class="skeleton" style="height:280px;"></div>';
+      api('getRumahListForInput', JimpitanCatatState.tanggal).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        JimpitanCatatState.rows = res.data.list;
+        JimpitanCatatState.defaultNominal = res.data.default_nominal;
+        if (JimpitanCatatState.rows.length === 0) {
+          wrap.innerHTML = emptyStateHtml('users', 'Belum ada kepala keluarga aktif', 'Tambahkan data warga terlebih dahulu di menu Data Warga.', '');
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        JimpitanCatatModule.render();
+      });
+    },
+    render: function () {
+      var wrap = document.getElementById('jcTableWrap');
+      var sudah = JimpitanCatatState.rows.filter(function (r) { return r.status === 'Lunas'; }).length;
+      document.getElementById('jcSummary').textContent = sudah + ' dari ' + JimpitanCatatState.rows.length + ' rumah sudah setor';
+      wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr><th style="width:50px;">No</th><th>Kepala Keluarga</th><th style="width:160px;">Nominal</th><th style="width:150px;">Status</th></tr></thead><tbody>' +
+        JimpitanCatatState.rows.map(function (r, i) {
+          return '<tr><td>' + String(i + 1).padStart(2, '0') + '</td><td class="font-bold">' + escapeHtml(r.nama_kepala_keluarga) + '<div class="text-muted" style="font-size:11px;">' + escapeHtml(r.no_kk) + '</div></td>' +
+            '<td><input type="number" class="form-control" style="padding:6px 10px;" min="0" value="' + r.nominal + '" onchange="JimpitanCatatModule.updateNominal(' + i + ', this.value)"></td>' +
+            '<td><button class="btn btn-sm ' + (r.status === 'Lunas' ? 'btn-secondary' : 'btn-outline') + '" style="width:100%;" onclick="JimpitanCatatModule.toggleRow(' + i + ')">' +
+            (r.status === 'Lunas' ? '<i data-lucide="check"></i> Sudah Setor' : 'Belum') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+      if (window.lucide) lucide.createIcons();
+    },
+    toggleRow: function (i) {
+      var r = JimpitanCatatState.rows[i];
+      if (r.status === 'Lunas') { r.status = 'Belum Bayar'; r.nominal = 0; }
+      else { r.status = 'Lunas'; if (!r.nominal) r.nominal = JimpitanCatatState.defaultNominal; }
+      JimpitanCatatModule.render();
+    },
+    updateNominal: function (i, value) {
+      var n = Number(value) || 0;
+      JimpitanCatatState.rows[i].nominal = n;
+      JimpitanCatatState.rows[i].status = n > 0 ? 'Lunas' : 'Belum Bayar';
+    },
+    checkAll: function () {
+      JimpitanCatatState.rows.forEach(function (r) {
+        r.status = 'Lunas';
+        if (!r.nominal) r.nominal = JimpitanCatatState.defaultNominal;
+      });
+      JimpitanCatatModule.render();
+    },
+    save: function () {
+      if (!JimpitanCatatState.tanggal) { showToast('Tanggal wajib diisi.', 'error'); return; }
+      var btn = document.getElementById('jcSaveBtn');
+      btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Menyimpan...';
+      var entries = JimpitanCatatState.rows.map(function (r) {
+        return { no_kk: r.no_kk, warga_id: r.warga_id, nama_kepala_keluarga: r.nama_kepala_keluarga, nominal: r.nominal, metode: r.metode || 'Tunai', status: r.status, keterangan: r.keterangan || '' };
+      });
+      api('saveJimpitanBatch', JimpitanCatatState.tanggal, JimpitanCatatState.petugas, entries).then(function (res) {
+        btn.disabled = false; btn.innerHTML = '<i data-lucide="save"></i> Simpan Jimpitan';
+        if (window.lucide) lucide.createIcons();
+        if (res.success) showToast(res.message, 'success');
+        else showToast(res.message, 'error');
+      }).catch(function () {
+        btn.disabled = false; btn.innerHTML = '<i data-lucide="save"></i> Simpan Jimpitan';
+        showToast('Terjadi kesalahan. Silakan coba lagi.', 'error');
+      });
+    }
+  };
+
+  /* ------------------------------- Rekap Jimpitan ------------------------------- */
+  var JimpitanRekapState = { periode: 'bulan', tanggal: todayInputValue(), bulan: currentMonthValue(), tahun: String(new Date().getFullYear()), no_kk: '' };
+
+  function renderJimpitanRekapPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Rekap Jimpitan', 'Ringkasan jimpitan berdasarkan periode', '') +
+      '<div class="card" style="margin-bottom:18px;">' +
+      '<div class="toolbar"><div class="toolbar-left">' +
+      '<select class="filter-select" id="jrPeriode">' +
+      '<option value="hari"' + (JimpitanRekapState.periode === 'hari' ? ' selected' : '') + '>Harian</option>' +
+      '<option value="minggu"' + (JimpitanRekapState.periode === 'minggu' ? ' selected' : '') + '>Mingguan</option>' +
+      '<option value="bulan"' + (JimpitanRekapState.periode === 'bulan' ? ' selected' : '') + '>Bulanan</option>' +
+      '<option value="tahun"' + (JimpitanRekapState.periode === 'tahun' ? ' selected' : '') + '>Tahunan</option>' +
+      '</select><div id="jrPeriodeInput"></div></div>' +
+      '<div style="display:flex;gap:8px;"><button class="btn btn-outline btn-sm" onclick="JimpitanRekapModule.exportCsv()"><i data-lucide="download"></i> Export CSV</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="JimpitanRekapModule.print()"><i data-lucide="printer"></i> Cetak</button></div></div></div>' +
+      '<div id="jrContent"><div class="skeleton" style="height:320px;"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    document.getElementById('jrPeriode').addEventListener('change', function (e) {
+      JimpitanRekapState.periode = e.target.value; JimpitanRekapModule.renderPeriodeInput(); JimpitanRekapModule.load();
+    });
+    JimpitanRekapModule.renderPeriodeInput();
+    JimpitanRekapModule.load();
+  }
+
+  var JimpitanRekapModule = {
+    renderPeriodeInput: function () {
+      var el = document.getElementById('jrPeriodeInput');
+      var html = '';
+      if (JimpitanRekapState.periode === 'hari' || JimpitanRekapState.periode === 'minggu') {
+        html = '<input type="date" class="filter-select" id="jrDateInput" value="' + JimpitanRekapState.tanggal + '">';
+      } else if (JimpitanRekapState.periode === 'bulan') {
+        html = '<input type="month" class="filter-select" id="jrMonthInput" value="' + JimpitanRekapState.bulan + '">';
+      } else {
+        html = '<input type="number" class="filter-select" id="jrYearInput" style="width:100px;" value="' + JimpitanRekapState.tahun + '">';
+      }
+      el.innerHTML = html;
+      if (window.lucide) lucide.createIcons();
+      var dateEl = document.getElementById('jrDateInput');
+      if (dateEl) dateEl.addEventListener('change', function (e) { JimpitanRekapState.tanggal = e.target.value; JimpitanRekapModule.load(); });
+      var monthEl = document.getElementById('jrMonthInput');
+      if (monthEl) monthEl.addEventListener('change', function (e) { JimpitanRekapState.bulan = e.target.value; JimpitanRekapModule.load(); });
+      var yearEl = document.getElementById('jrYearInput');
+      if (yearEl) yearEl.addEventListener('change', function (e) { JimpitanRekapState.tahun = e.target.value; JimpitanRekapModule.load(); });
+    },
+    load: function () {
+      var el = document.getElementById('jrContent');
+      api('getJimpitanRekap', {
+        periode: JimpitanRekapState.periode, tanggal: JimpitanRekapState.tanggal,
+        bulan: JimpitanRekapState.bulan, tahun: JimpitanRekapState.tahun, no_kk: JimpitanRekapState.no_kk
+      }).then(function (res) {
+        if (!res.success) { el.innerHTML = '<div class="card">' + escapeHtml(res.message) + '</div>'; return; }
+        var d = res.data;
+        var summary = '<div class="grid grid-4" style="margin-bottom:18px;">' +
+          statCard('coins', 'yellow', 'Total Jimpitan', formatRupiah(d.total_nominal)) +
+          statCard('check-circle', 'green', 'Rumah Sudah Setor', d.rumah_sudah_setor + ' / ' + d.total_rumah_aktif) +
+          statCard('circle-x', 'pink', 'Rumah Belum Setor', d.rumah_belum_setor) +
+          statCard('percent', 'blue', 'Persentase Kepatuhan', d.persentase + '%') + '</div>';
+        var progress = '<div class="card" style="margin-bottom:18px;"><div class="card-title">Kepatuhan Jimpitan</div>' +
+          '<div class="progress-bar-track"><div class="progress-bar-fill" style="width:' + d.persentase + '%;"></div></div>' +
+          '<p class="text-muted" style="margin-top:10px;font-size:12.5px;">' + d.persentase + '% rumah sudah tercatat &middot; Rata-rata Rp ' + Number(d.rata_rata).toLocaleString('id-ID') + ' per transaksi</p></div>';
+
+        var table = '<div class="card"><div class="card-title">Detail Transaksi</div>' +
+          (d.list.length === 0 ? emptyStateHtml('coins', 'Belum ada data jimpitan', 'Belum ada transaksi jimpitan pada periode ini.', '') :
+            '<div class="table-wrap"><table class="data-table"><thead><tr><th>Tanggal</th><th>Kepala Keluarga</th><th class="text-right">Nominal</th><th>Status</th><th>Petugas</th></tr></thead><tbody>' +
+              d.list.map(function (j) {
+                return '<tr><td>' + formatTanggalSingkatID(j.tanggal) + '</td><td class="font-bold">' + escapeHtml(j.nama_kepala_keluarga) + '</td>' +
+                  '<td class="text-right">' + formatRupiah(j.nominal) + '</td><td>' + jimpitanStatusBadge(j.status) + '</td><td>' + escapeHtml(j.petugas) + '</td></tr>';
+              }).join('') + '</tbody></table></div>') + '</div>';
+
+        el.innerHTML = summary + progress + '<div id="jrBulananCharts"></div>' + table;
+        if (window.lucide) lucide.createIcons();
+
+        if (JimpitanRekapState.periode === 'bulan') {
+          JimpitanRekapModule.loadBulanan();
+        }
+      });
+    },
+    loadBulanan: function () {
+      api('getJimpitanBulanan', JimpitanRekapState.bulan).then(function (res) {
+        if (!res.success) return;
+        var d = res.data;
+        var el = document.getElementById('jrBulananCharts');
+        if (!el) return;
+        el.innerHTML = '<div class="grid grid-2" style="margin-bottom:18px;">' +
+          '<div class="card"><div class="card-title">Jimpitan Per Hari</div><div id="chartPerHari" style="width:100%;height:220px;"></div></div>' +
+          '<div class="card"><div class="card-title">Jimpitan Per Minggu</div><div id="chartPerMinggu" style="width:100%;height:220px;"></div></div>' +
+          '</div>' +
+          '<div class="card" style="margin-bottom:18px;"><div class="card-title">Rumah Belum Tercatat Bulan Ini (' + d.rumah_belum_tercatat.length + ')</div>' +
+          (d.rumah_belum_tercatat.length === 0 ? '<p class="text-muted" style="font-size:13px;">Semua rumah sudah tercatat bulan ini. Mantap!</p>' :
+            '<div style="display:flex;flex-wrap:wrap;gap:8px;">' + d.rumah_belum_tercatat.map(function (r) {
+              return '<span class="badge badge-pink">' + escapeHtml(r.nama) + '</span>';
+            }).join('') + '</div>') + '</div>';
+
+        try {
+          if (window.google && google.charts && typeof google.charts.load === 'function') {
+            google.charts.load('current', { packages: ['corechart'] });
+            google.charts.setOnLoadCallback(function () {
+              try {
+                var dt1 = new google.visualization.DataTable();
+                dt1.addColumn('string', 'Tanggal'); dt1.addColumn('number', 'Total');
+                d.per_hari.forEach(function (r) { dt1.addRow([r.tanggal.substring(8, 10), r.total]); });
+                new google.visualization.ColumnChart(document.getElementById('chartPerHari')).draw(dt1, {
+                  legend: { position: 'none' }, colors: ['#7C9CB5'], chartArea: { width: '90%', height: '75%' },
+                  backgroundColor: 'transparent', fontName: 'Plus Jakarta Sans'
+                });
+                var dt2 = new google.visualization.DataTable();
+                dt2.addColumn('string', 'Minggu'); dt2.addColumn('number', 'Total');
+                d.per_minggu.forEach(function (r) { dt2.addRow([r.minggu, r.total]); });
+                new google.visualization.ColumnChart(document.getElementById('chartPerMinggu')).draw(dt2, {
+                  legend: { position: 'none' }, colors: ['#A8C3B0'], chartArea: { width: '90%', height: '75%' },
+                  backgroundColor: 'transparent', fontName: 'Plus Jakarta Sans'
+                });
+              } catch (drawErr) {
+                console.error('[jimpitan-bulanan] gagal menggambar grafik:', drawErr);
+              }
+            });
+          }
+        } catch (loadErr) {
+          console.error('[jimpitan-bulanan] gagal load Google Charts:', loadErr);
+        }
+      });
+    },
+    exportCsv: function () {
+      showLoading('Menyiapkan file CSV...');
+      api('exportCSV', 'jimpitan', { bulan: JimpitanRekapState.periode === 'bulan' ? JimpitanRekapState.bulan : '' }).then(function (res) {
+        hideLoading();
+        if (res.success) { downloadCSV(res.data.content, res.data.filename); showToast('Export berhasil.', 'success'); }
+        else showToast(res.message, 'error');
+      }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    },
+    print: function () {
+      triggerPrint(printHeaderDefault('Rekap Jimpitan', JimpitanRekapState.periode === 'bulan' ? JimpitanRekapState.bulan : JimpitanRekapState.tahun));
+    }
+  };
+
+  function jimpitanStatusBadge(status) {
+    var map = { Lunas: 'green', 'Belum Bayar': 'red', Sebagian: 'yellow' };
+    return '<span class="badge badge-' + (map[status] || 'gray') + '">' + escapeHtml(status) + '</span>';
+  }
+
+  /* ------------------------------- Riwayat Jimpitan ------------------------------- */
+  var JimpitanRiwayatState = { page: 1, pageSize: 10, search: '', status: '', tanggal_dari: '', tanggal_sampai: '' };
+
+  function renderJimpitanRiwayatPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Riwayat Jimpitan', 'Seluruh riwayat pencatatan jimpitan', '') +
+      '<div class="card"><div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="jhSearchInput" placeholder="Cari kepala keluarga / no KK..." value="' + escapeHtml(JimpitanRiwayatState.search) + '"></div>' +
+      '<select class="filter-select" id="jhStatusFilter"><option value="">Semua Status</option><option value="Lunas">Lunas</option><option value="Belum Bayar">Belum Bayar</option><option value="Sebagian">Sebagian</option></select>' +
+      '<input type="date" class="filter-select" id="jhDariInput" title="Dari tanggal">' +
+      '<input type="date" class="filter-select" id="jhSampaiInput" title="Sampai tanggal">' +
+      '</div></div><div id="jhTableWrap"><div class="skeleton" style="height:260px;"></div></div><div id="jhPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+
+    document.getElementById('jhSearchInput').addEventListener('input', debounce(function (e) { JimpitanRiwayatState.search = e.target.value; JimpitanRiwayatState.page = 1; JimpitanRiwayatModule.load(); }, 350));
+    document.getElementById('jhStatusFilter').addEventListener('change', function (e) { JimpitanRiwayatState.status = e.target.value; JimpitanRiwayatState.page = 1; JimpitanRiwayatModule.load(); });
+    document.getElementById('jhDariInput').addEventListener('change', function (e) { JimpitanRiwayatState.tanggal_dari = e.target.value; JimpitanRiwayatState.page = 1; JimpitanRiwayatModule.load(); });
+    document.getElementById('jhSampaiInput').addEventListener('change', function (e) { JimpitanRiwayatState.tanggal_sampai = e.target.value; JimpitanRiwayatState.page = 1; JimpitanRiwayatModule.load(); });
+    JimpitanRiwayatModule.load();
+  }
+
+  var JimpitanRiwayatModule = {
+    load: function () {
+      var wrap = document.getElementById('jhTableWrap');
+      var canManage = hasAccess(App.user.role, 'jimpitan', 2);
+      api('getJimpitanRiwayat', JimpitanRiwayatState).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var d = res.data;
+        if (d.total === 0) {
+          wrap.innerHTML = emptyStateHtml('history', 'Belum ada riwayat jimpitan', 'Riwayat akan muncul setelah pencatatan jimpitan dilakukan.', '');
+          document.getElementById('jhPagination').innerHTML = '';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Tanggal</th><th>Kepala Keluarga</th><th class="text-right">Nominal</th><th>Metode</th><th>Status</th><th>Petugas</th>' + (canManage ? '<th></th>' : '') + '</tr></thead><tbody>' +
+          d.data.map(function (j) {
+            return '<tr><td>' + formatTanggalSingkatID(j.tanggal) + '</td><td class="font-bold">' + escapeHtml(j.nama_kepala_keluarga) + '</td>' +
+              '<td class="text-right">' + formatRupiah(j.nominal) + '</td><td>' + escapeHtml(j.metode) + '</td><td>' + jimpitanStatusBadge(j.status) + '</td><td>' + escapeHtml(j.petugas) + '</td>' +
+              (canManage ? '<td><div class="cell-actions">' +
+                '<button class="btn btn-ghost btn-icon btn-sm" onclick="JimpitanRiwayatModule.openEdit(\'' + j.id + '\')"><i data-lucide="pencil"></i></button>' +
+                '<button class="btn btn-ghost btn-icon btn-sm" onclick="JimpitanRiwayatModule.confirmDelete(\'' + j.id + '\',\'' + jsAttr(j.nama_kepala_keluarga) + '\')"><i data-lucide="trash-2" style="color:var(--danger);"></i></button></div></td>' : '') + '</tr>';
+          }).join('') + '</tbody></table></div>';
+        document.getElementById('jhPagination').innerHTML = renderPaginationHtml(d, 'JimpitanRiwayatModule.goToPage');
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    goToPage: function (p) { JimpitanRiwayatState.page = p; JimpitanRiwayatModule.load(); },
+    openEdit: function (id) {
+      api('getJimpitanRiwayat', { search: '', page: 1, pageSize: 1000 }).then(function (res) {
+        var item = res.success ? res.data.data.find(function (x) { return x.id === id; }) : null;
+        if (!item) { showToast('Data tidak ditemukan.', 'error'); return; }
+        var body = '<form id="jimpitanEditForm">' +
+          '<div class="form-group"><label class="form-label">Kepala Keluarga</label><input class="form-control" value="' + escapeHtml(item.nama_kepala_keluarga) + '" disabled></div>' +
+          '<div class="form-row"><div class="form-group"><label class="form-label">Nominal <span class="req">*</span></label><input type="number" class="form-control" id="je_nominal" value="' + item.nominal + '"></div>' +
+          '<div class="form-group"><label class="form-label">Metode</label><select class="form-control" id="je_metode">' + selectOptionsHtml(['Tunai', 'Transfer', 'Lainnya'], item.metode) + '</select></div></div>' +
+          '<div class="form-group"><label class="form-label">Status <span class="req">*</span></label><select class="form-control" id="je_status">' + selectOptionsHtml(['Lunas', 'Belum Bayar', 'Sebagian'], item.status) + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Keterangan</label><textarea class="form-control" id="je_keterangan" rows="2">' + escapeHtml(item.keterangan || '') + '</textarea></div></form>';
+        Modal.open('Edit Jimpitan', body, '<button class="btn btn-outline" onclick="Modal.close()">Batal</button><button class="btn btn-primary" id="jimpitanEditSaveBtn"><i data-lucide="check"></i> Simpan</button>');
+        document.getElementById('jimpitanEditSaveBtn').addEventListener('click', function () {
+          var payload = { nominal: val('je_nominal'), metode: val('je_metode'), status: val('je_status'), keterangan: val('je_keterangan') };
+          showLoading('Menyimpan...');
+          api('updateJimpitan', id, payload).then(function (r) {
+            hideLoading();
+            if (r.success) { showToast(r.message, 'success'); Modal.close(); JimpitanRiwayatModule.load(); }
+            else showToast(r.message, 'error');
+          }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+        });
+      });
+    },
+    confirmDelete: function (id, nama) {
+      Confirm.show('Data jimpitan "' + nama + '" akan dihapus permanen.', function () {
+        showLoading('Menghapus data...');
+        api('deleteJimpitan', id).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); JimpitanRiwayatModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      }, { title: 'Hapus data jimpitan?' });
+    }
+  };
+</script>

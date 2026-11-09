@@ -1,0 +1,558 @@
+<script>
+  /* =========================================================================
+     js_core.html - App shell, router, auth flow, komponen reusable (Modal,
+     Confirm, Toast, Loading), dan helper format/CSV/print yang dipakai
+     seluruh halaman (js_dashboard, js_warga, js_jimpitan, js_kas, dst).
+     ========================================================================= */
+
+  var ROLE_LABELS = { ADMIN: 'Administrator', BENDAHARA: 'Bendahara', PENGURUS: 'Pengurus', VIEWER: 'Viewer' };
+
+  var CLIENT_PERMISSIONS = {
+    ADMIN: { dashboard: 2, warga: 2, jimpitan: 2, kas: 2, kegiatan: 2, laporan: 2, settings: 2, users: 2 },
+    BENDAHARA: { dashboard: 1, jimpitan: 2, kas: 2, laporan: 2 },
+    PENGURUS: { dashboard: 1, warga: 2, jimpitan: 2, kegiatan: 2, laporan: 2 },
+    VIEWER: { dashboard: 1, warga: 1, kegiatan: 1, laporan: 1 }
+  };
+
+  var MENU = [
+    { label: 'Dashboard', icon: 'layout-dashboard', route: '#/dashboard', module: 'dashboard' },
+    { key: 'warga', label: 'Data Warga', icon: 'users', module: 'warga', children: [
+      { label: 'Daftar Warga', icon: 'user', route: '#/warga/daftar', module: 'warga' },
+      { label: 'Kepala Keluarga', icon: 'home', route: '#/warga/keluarga', module: 'warga' },
+      { label: 'Mutasi Warga', icon: 'shuffle', route: '#/warga/mutasi', module: 'warga' }
+    ] },
+    { key: 'jimpitan', label: 'Jimpitan', icon: 'coins', module: 'jimpitan', children: [
+      { label: 'Catat Jimpitan', icon: 'square-check', route: '#/jimpitan/catat', module: 'jimpitan' },
+      { label: 'Rekap Jimpitan', icon: 'bar-chart-3', route: '#/jimpitan/rekap', module: 'jimpitan' },
+      { label: 'Riwayat Jimpitan', icon: 'history', route: '#/jimpitan/riwayat', module: 'jimpitan' }
+    ] },
+    { key: 'keuangan', label: 'Keuangan', icon: 'wallet', module: 'kas', children: [
+      { label: 'Kas RT', icon: 'landmark', route: '#/kas/rt', module: 'kas' },
+      { label: 'Pemasukan', icon: 'trending-up', route: '#/kas/pemasukan', module: 'kas' },
+      { label: 'Pengeluaran', icon: 'trending-down', route: '#/kas/pengeluaran', module: 'kas' },
+      { label: 'Laporan Keuangan', icon: 'file-text', route: '#/kas/laporan', module: 'kas' }
+    ] },
+    { key: 'kegiatan', label: 'Kegiatan', icon: 'calendar-days', module: 'kegiatan', children: [
+      { label: 'Daftar Kegiatan', icon: 'list', route: '#/kegiatan/daftar', module: 'kegiatan' },
+      { label: 'Tambah Kegiatan', icon: 'plus-circle', route: '#/kegiatan/tambah', module: 'kegiatan' }
+    ] },
+    { key: 'laporan', label: 'Laporan', icon: 'file-bar-chart', children: [
+      { label: 'Laporan Warga', icon: 'users', route: '#/laporan/warga', module: 'warga', level: 1 },
+      { label: 'Laporan Jimpitan', icon: 'coins', route: '#/laporan/jimpitan', module: 'jimpitan', level: 1 },
+      { label: 'Laporan Keuangan', icon: 'wallet', route: '#/laporan/keuangan', module: 'laporan', level: 2 },
+      { label: 'Laporan Kegiatan', icon: 'calendar-days', route: '#/laporan/kegiatan', module: 'kegiatan', level: 1 }
+    ] },
+    { key: 'pengaturan', label: 'Pengaturan', icon: 'settings', children: [
+      { label: 'Pengguna', icon: 'user-cog', route: '#/pengaturan/users', module: 'users', level: 1 },
+      { label: 'Pengaturan RT', icon: 'sliders-horizontal', route: '#/pengaturan/rt', module: 'settings', level: 1 }
+    ] }
+  ];
+
+  var ROUTES = {
+    '/dashboard': { title: 'Dashboard', module: 'dashboard', render: function () { renderDashboardPage(); } },
+    '/warga/daftar': { title: 'Daftar Warga', module: 'warga', render: function () { renderWargaDaftarPage(); } },
+    '/warga/keluarga': { title: 'Kepala Keluarga', module: 'warga', render: function () { renderWargaKeluargaPage(); } },
+    '/warga/mutasi': { title: 'Mutasi Warga', module: 'warga', render: function () { renderWargaMutasiPage(); } },
+    '/jimpitan/catat': { title: 'Catat Jimpitan', module: 'jimpitan', render: function () { renderJimpitanCatatPage(); } },
+    '/jimpitan/rekap': { title: 'Rekap Jimpitan', module: 'jimpitan', render: function () { renderJimpitanRekapPage(); } },
+    '/jimpitan/riwayat': { title: 'Riwayat Jimpitan', module: 'jimpitan', render: function () { renderJimpitanRiwayatPage(); } },
+    '/kas/rt': { title: 'Kas RT', module: 'kas', render: function () { renderKasRtPage(); } },
+    '/kas/pemasukan': { title: 'Pemasukan', module: 'kas', render: function () { renderKasPemasukanPage(); } },
+    '/kas/pengeluaran': { title: 'Pengeluaran', module: 'kas', render: function () { renderKasPengeluaranPage(); } },
+    '/kas/laporan': { title: 'Laporan Keuangan', module: 'kas', render: function () { renderLaporanKeuanganPage(); } },
+    '/kegiatan/daftar': { title: 'Daftar Kegiatan', module: 'kegiatan', render: function () { renderKegiatanDaftarPage(); } },
+    '/kegiatan/tambah': { title: 'Tambah Kegiatan', module: 'kegiatan', render: function () { renderKegiatanDaftarPage(true); } },
+    '/laporan/warga': { title: 'Laporan Warga', module: 'warga', render: function () { renderLaporanWargaPage(); } },
+    '/laporan/jimpitan': { title: 'Laporan Jimpitan', module: 'jimpitan', render: function () { renderJimpitanRekapPage(); } },
+    '/laporan/keuangan': { title: 'Laporan Keuangan', module: 'laporan', level: 2, render: function () { renderLaporanKeuanganPage(); } },
+    '/laporan/kegiatan': { title: 'Laporan Kegiatan', module: 'kegiatan', render: function () { renderLaporanKegiatanPage(); } },
+    '/pengaturan/users': { title: 'Manajemen Pengguna', module: 'users', render: function () { renderPengaturanUsersPage(); } },
+    '/pengaturan/rt': { title: 'Pengaturan RT', module: 'settings', render: function () { renderPengaturanRtPage(); } }
+  };
+
+  function hasAccess(role, module, minLevel) {
+    if (!module) return true;
+    var perms = CLIENT_PERMISSIONS[role] || {};
+    return (perms[module] || 0) >= (minLevel || 1);
+  }
+
+  function val(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
+  function setVal(id, v) { var el = document.getElementById(id); if (el) el.value = (v === undefined || v === null) ? '' : v; }
+  function escapeHtml(s) {
+    if (s === undefined || s === null) return '';
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  /** Aman dipakai sebagai argumen string literal di dalam atribut onclick="...('...')" . */
+  function jsAttr(s) {
+    var escaped = String(s === undefined || s === null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    return escapeHtml(escaped);
+  }
+
+  /* ---------------------------- Format helpers ---------------------------- */
+  function formatRupiah(num) {
+    num = Math.round(Number(num) || 0);
+    return 'Rp ' + num.toLocaleString('id-ID');
+  }
+  function formatTanggalID(dateStr) {
+    if (!dateStr) return '-';
+    var d = new Date(String(dateStr).length <= 10 ? dateStr + 'T00:00:00' : dateStr);
+    if (isNaN(d.getTime())) return String(dateStr);
+    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function formatTanggalSingkatID(dateStr) {
+    if (!dateStr) return '-';
+    var d = new Date(String(dateStr).length <= 10 ? dateStr + 'T00:00:00' : dateStr);
+    if (isNaN(d.getTime())) return String(dateStr);
+    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function formatWaktuID(isoStr) {
+    if (!isoStr) return '-';
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return String(isoStr);
+    return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  }
+  function timeAgoID(isoStr) {
+    if (!isoStr) return '-';
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return String(isoStr);
+    var diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+    if (diffMin < 1) return 'Baru saja';
+    if (diffMin < 60) return diffMin + ' menit lalu';
+    var diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return diffHour + ' jam lalu';
+    var diffDay = Math.floor(diffHour / 24);
+    if (diffDay < 7) return diffDay + ' hari lalu';
+    return formatTanggalSingkatID(isoStr.substring(0, 10));
+  }
+  function todayInputValue() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function debounce(fn, wait) {
+    var t;
+    return function () {
+      var args = arguments, ctx = this;
+      clearTimeout(t);
+      t = setTimeout(function () { fn.apply(ctx, args); }, wait || 350);
+    };
+  }
+
+  /* ---------------------------- CSV & Print ---------------------------- */
+  function downloadCSV(content, filename) {
+    var blob = new Blob(['﻿' + content], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+  function triggerPrint(headerHtml) {
+    var existing = document.getElementById('printHeaderTemp');
+    if (existing) existing.remove();
+    var header = document.createElement('div');
+    header.id = 'printHeaderTemp';
+    header.className = 'print-header';
+    header.innerHTML = headerHtml;
+    document.getElementById('pageContent').prepend(header);
+    window.print();
+  }
+  function printHeaderDefault(subtitle, periode) {
+    var s = getCachedSettings();
+    var rtName = (s && s.rt_name) ? s.rt_name : 'RT 05 Kwarasan';
+    return '<h1>' + escapeHtml(rtName) + ' - ' + escapeHtml((s && s.dusun) || 'Kwarasan') + ', ' + escapeHtml((s && s.desa) || 'Nogotirto') + '</h1>' +
+      '<p style="font-weight:700;margin-top:4px;">' + escapeHtml(subtitle) + '</p>' +
+      (periode ? '<p>Periode: ' + escapeHtml(periode) + '</p>' : '');
+  }
+
+  /* ---------------------------- Pagination component ---------------------------- */
+  function renderPaginationHtml(state, handlerName) {
+    if (!state || state.totalPages <= 1) return '';
+    var buttons = '';
+    var maxButtons = 5;
+    var start = Math.max(1, state.page - 2);
+    var end = Math.min(state.totalPages, start + maxButtons - 1);
+    start = Math.max(1, end - maxButtons + 1);
+    for (var i = start; i <= end; i++) {
+      buttons += '<button class="page-btn ' + (i === state.page ? 'active' : '') + '" onclick="' + handlerName + '(' + i + ')">' + i + '</button>';
+    }
+    return '<div class="pagination">' +
+      '<div class="pagination-info">Menampilkan ' + ((state.page - 1) * state.pageSize + 1) + '-' + Math.min(state.page * state.pageSize, state.total) + ' dari ' + state.total + ' data</div>' +
+      '<div class="pagination-controls">' +
+      '<button class="page-btn" ' + (state.page <= 1 ? 'disabled' : '') + ' onclick="' + handlerName + '(' + (state.page - 1) + ')"><i data-lucide="chevron-left"></i></button>' +
+      buttons +
+      '<button class="page-btn" ' + (state.page >= state.totalPages ? 'disabled' : '') + ' onclick="' + handlerName + '(' + (state.page + 1) + ')"><i data-lucide="chevron-right"></i></button>' +
+      '</div></div>';
+  }
+
+  function pageSizeSelectHtml(currentSize, handlerName) {
+    var sizes = [10, 25, 50];
+    return '<select class="filter-select" onchange="' + handlerName + '(this.value)">' +
+      sizes.map(function (s) { return '<option value="' + s + '" ' + (Number(currentSize) === s ? 'selected' : '') + '>' + s + ' / halaman</option>'; }).join('') +
+      '</select>';
+  }
+
+  /* ---------------------------- Empty state ---------------------------- */
+  function emptyStateHtml(icon, title, desc, actionHtml) {
+    return '<div class="empty-state">' +
+      '<div class="empty-icon"><i data-lucide="' + icon + '"></i></div>' +
+      '<h3>' + escapeHtml(title) + '</h3>' +
+      '<p>' + escapeHtml(desc) + '</p>' +
+      (actionHtml || '') +
+      '</div>';
+  }
+
+  function skeletonCards(n) {
+    var html = '<div class="grid grid-4">';
+    for (var i = 0; i < n; i++) html += '<div class="skeleton" style="height:92px;"></div>';
+    return html + '</div>';
+  }
+  function skeletonTable() {
+    return '<div class="card"><div class="skeleton" style="height:22px;width:30%;margin-bottom:16px;"></div>' +
+      '<div class="skeleton" style="height:280px;"></div></div>';
+  }
+
+  /* ---------------------------- Loading / Toast ---------------------------- */
+  function showLoading(text) {
+    document.getElementById('loadingText').textContent = text || 'Memproses...';
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+  }
+  function hideLoading() {
+    document.getElementById('loadingOverlay').classList.add('hidden');
+  }
+  function showToast(message, type) {
+    type = type || 'info';
+    var icons = { success: 'check-circle', error: 'alert-circle', info: 'info' };
+    var el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.innerHTML = '<i data-lucide="' + (icons[type] || 'info') + '"></i><span>' + escapeHtml(message) + '</span>';
+    document.getElementById('toastContainer').appendChild(el);
+    if (window.lucide) lucide.createIcons();
+    setTimeout(function () {
+      el.style.transition = 'all .2s ease';
+      el.style.opacity = '0';
+      el.style.transform = 'translateX(16px)';
+      setTimeout(function () { el.remove(); }, 200);
+    }, 3200);
+  }
+
+  /* ---------------------------- Modal & Confirm ---------------------------- */
+  var Modal = {
+    open: function (title, bodyHtml, footerHtml, opts) {
+      opts = opts || {};
+      document.getElementById('modalTitle').textContent = title;
+      var bodyEl = document.getElementById('modalBody');
+      bodyEl.innerHTML = '';
+      if (typeof bodyHtml === 'string') bodyEl.innerHTML = bodyHtml;
+      document.getElementById('modalFooter').innerHTML = footerHtml || '';
+      document.getElementById('modalBox').classList.toggle('modal-sm', !!opts.small);
+      document.getElementById('modalBackdrop').classList.add('show');
+      if (window.lucide) lucide.createIcons();
+      return bodyEl;
+    },
+    close: function () {
+      document.getElementById('modalBackdrop').classList.remove('show');
+    }
+  };
+
+  var Confirm = {
+    show: function (message, onConfirm, opts) {
+      opts = opts || {};
+      document.getElementById('confirmTitle').textContent = opts.title || 'Apakah Anda yakin?';
+      document.getElementById('confirmMessage').textContent = message || 'Data yang dihapus tidak dapat dikembalikan.';
+      document.getElementById('confirmBackdrop').classList.add('show');
+      var okBtn = document.getElementById('confirmOkBtn');
+      var newOk = okBtn.cloneNode(true);
+      okBtn.parentNode.replaceChild(newOk, okBtn);
+      newOk.innerHTML = opts.okLabel || 'Hapus';
+      newOk.addEventListener('click', function () {
+        Confirm.hide();
+        onConfirm();
+      });
+      if (window.lucide) lucide.createIcons();
+    },
+    hide: function () { document.getElementById('confirmBackdrop').classList.remove('show'); }
+  };
+
+  /* ---------------------------- google.script.run wrapper ---------------------------- */
+  function gsCall(fnName) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      if (!window.google || !google.script || !google.script.run) {
+        reject(new Error('google.script.run tidak tersedia. Aplikasi ini harus dijalankan sebagai Google Apps Script Web App.'));
+        return;
+      }
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fnName].apply(null, args);
+    });
+  }
+
+  function api(fnName) {
+    var extra = Array.prototype.slice.call(arguments, 1);
+    var args = [App.token].concat(extra);
+    return gsCall.apply(null, [fnName].concat(args)).then(function (res) {
+      if (res && res.success === false && /Sesi Anda telah berakhir/.test(res.message || '')) {
+        App.forceLogout();
+      }
+      return res;
+    });
+  }
+
+  var _settingsCache = null;
+  function getCachedSettings() { return _settingsCache; }
+  function refreshSettingsCache() {
+    return api('getSettings').then(function (res) {
+      if (res.success) _settingsCache = res.data;
+      return res;
+    });
+  }
+
+  /* ---------------------------- App ---------------------------- */
+  var App = {
+    token: null,
+    user: null,
+
+    init: function () {
+      showLoading('Memuat aplikasi...');
+      gsCall('checkSetupStatus').then(function (res) {
+        if (res.success && res.data && res.data.done === false) {
+          hideLoading();
+          App.renderSetupScreen();
+          return;
+        }
+        var savedToken = localStorage.getItem('rt05_token');
+        if (!savedToken) { hideLoading(); App.renderLoginScreen(); return; }
+        gsCall('validateSession', savedToken).then(function (vres) {
+          hideLoading();
+          if (vres.success) {
+            App.token = savedToken;
+            App.user = vres.data.user;
+            App.renderShell();
+            refreshSettingsCache();
+            App.handleRoute();
+          } else {
+            localStorage.removeItem('rt05_token');
+            App.renderLoginScreen();
+          }
+        }).catch(function () { hideLoading(); App.renderLoginScreen(); });
+      }).catch(function (err) {
+        hideLoading();
+        document.getElementById('appRoot').innerHTML =
+          '<div style="padding:60px 24px;text-align:center;color:#A33F3F;max-width:480px;margin:0 auto;">' +
+          '<h2 style="margin-bottom:10px;">Tidak dapat memuat aplikasi</h2>' +
+          '<p style="color:var(--muted);font-size:13px;">Pastikan Web App ini sudah di-deploy dengan benar dari Google Apps Script.</p></div>';
+        console.error(err);
+      });
+    },
+
+    renderSetupScreen: function () {
+      var tpl = document.getElementById('tpl-setup-screen');
+      var root = document.getElementById('appRoot');
+      root.innerHTML = '';
+      root.appendChild(tpl.content.cloneNode(true));
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('setupForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var payload = {
+          rt_name: val('setup_rt_name'), rw_name: val('setup_rw_name'), dusun: val('setup_dusun'),
+          desa: val('setup_desa'), kecamatan: val('setup_kecamatan'), kabupaten: val('setup_kabupaten'),
+          provinsi: val('setup_provinsi'), nama_ketua: val('setup_nama_ketua'), nama_bendahara: val('setup_nama_bendahara'),
+          nama_sekretaris: val('setup_nama_sekretaris'), jimpitan_nominal: val('setup_jimpitan_nominal') || 1000,
+          saldo_awal_kas: val('setup_saldo_awal_kas') || 0, admin_nama: val('setup_admin_nama'),
+          admin_username: val('setup_admin_username'), admin_password: val('setup_admin_password')
+        };
+        var btn = document.getElementById('setupSubmitBtn');
+        btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Menyiapkan...';
+        document.getElementById('setupError').classList.add('hidden');
+        gsCall('completeSetup', payload).then(function (res) {
+          btn.disabled = false; btn.innerHTML = '<i data-lucide="rocket"></i> Selesaikan Setup';
+          if (window.lucide) lucide.createIcons();
+          if (res.success) {
+            showToast('Setup berhasil! Silakan login.', 'success');
+            App.renderLoginScreen();
+          } else {
+            var errEl = document.getElementById('setupError');
+            errEl.textContent = res.message; errEl.classList.remove('hidden');
+          }
+        }).catch(function (err) {
+          btn.disabled = false; btn.innerHTML = '<i data-lucide="rocket"></i> Selesaikan Setup';
+          if (window.lucide) lucide.createIcons();
+          var errEl = document.getElementById('setupError');
+          errEl.textContent = 'Terjadi kesalahan. Silakan coba lagi.'; errEl.classList.remove('hidden');
+          console.error(err);
+        });
+      });
+    },
+
+    renderLoginScreen: function () {
+      var tpl = document.getElementById('tpl-auth-screen');
+      var root = document.getElementById('appRoot');
+      root.innerHTML = '';
+      root.appendChild(tpl.content.cloneNode(true));
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('loginForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var username = val('loginUsername'), password = val('loginPassword');
+        var btn = document.getElementById('loginSubmitBtn');
+        btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Memproses...';
+        document.getElementById('loginError').classList.add('hidden');
+        gsCall('login', username, password).then(function (res) {
+          btn.disabled = false; btn.innerHTML = '<i data-lucide="log-in"></i> Masuk';
+          if (window.lucide) lucide.createIcons();
+          if (res.success) {
+            App.token = res.data.token; App.user = res.data.user;
+            localStorage.setItem('rt05_token', App.token);
+            App.renderShell();
+            refreshSettingsCache();
+            window.location.hash = '#/dashboard';
+            App.handleRoute();
+          } else {
+            var errEl = document.getElementById('loginError');
+            errEl.textContent = res.message; errEl.classList.remove('hidden');
+          }
+        }).catch(function (err) {
+          btn.disabled = false; btn.innerHTML = '<i data-lucide="log-in"></i> Masuk';
+          if (window.lucide) lucide.createIcons();
+          var errEl = document.getElementById('loginError');
+          errEl.textContent = 'Tidak dapat terhubung ke server.'; errEl.classList.remove('hidden');
+          console.error(err);
+        });
+      });
+    },
+
+    forceLogout: function () {
+      localStorage.removeItem('rt05_token');
+      App.token = null; App.user = null;
+      showToast('Sesi Anda telah berakhir. Silakan login kembali.', 'error');
+      App.renderLoginScreen();
+    },
+
+    renderShell: function () {
+      var tpl = document.getElementById('tpl-app-shell');
+      var root = document.getElementById('appRoot');
+      root.innerHTML = '';
+      root.appendChild(tpl.content.cloneNode(true));
+      document.getElementById('userChipName').textContent = App.user.nama;
+      document.getElementById('userChipRole').textContent = ROLE_LABELS[App.user.role] || App.user.role;
+      document.getElementById('userAvatarInitial').textContent = (App.user.nama || '?').charAt(0).toUpperCase();
+      App.buildSidebar();
+
+      document.getElementById('logoutBtn').addEventListener('click', function () {
+        Confirm.show('Anda akan keluar dari sistem.', function () {
+          showLoading('Keluar...');
+          gsCall('logout', App.token).finally(function () {
+            hideLoading();
+            localStorage.removeItem('rt05_token');
+            App.token = null; App.user = null;
+            window.location.hash = '';
+            App.renderLoginScreen();
+          });
+        }, { title: 'Keluar dari sistem?', okLabel: 'Keluar' });
+      });
+
+      document.getElementById('menuToggleBtn').addEventListener('click', function () {
+        document.getElementById('sidebar').classList.toggle('open');
+        document.getElementById('sidebarOverlay').classList.toggle('show');
+      });
+      document.getElementById('sidebarOverlay').addEventListener('click', function () {
+        document.getElementById('sidebar').classList.remove('open');
+        document.getElementById('sidebarOverlay').classList.remove('show');
+      });
+
+      document.getElementById('changePasswordBtn').addEventListener('click', App.openChangePassword);
+      document.getElementById('modalCloseBtn').addEventListener('click', Modal.close);
+      document.getElementById('modalBackdrop').addEventListener('click', function (e) { if (e.target === this) Modal.close(); });
+      document.getElementById('confirmCancelBtn').addEventListener('click', Confirm.hide);
+      document.getElementById('confirmBackdrop').addEventListener('click', function (e) { if (e.target === this) Confirm.hide(); });
+
+      window.addEventListener('hashchange', App.handleRoute);
+      if (window.lucide) lucide.createIcons();
+    },
+
+    openChangePassword: function () {
+      var tpl = document.getElementById('tpl-change-password-form');
+      Modal.open('Ubah Password', '', '', { small: true });
+      document.getElementById('modalBody').appendChild(tpl.content.cloneNode(true));
+      document.getElementById('modalFooter').innerHTML =
+        '<button class="btn btn-outline" onclick="Modal.close()">Batal</button>' +
+        '<button class="btn btn-primary" id="cpSubmitBtn"><i data-lucide="check"></i> Simpan</button>';
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('cpSubmitBtn').addEventListener('click', function () {
+        var oldP = val('cp_old'), newP = val('cp_new'), confirmP = val('cp_confirm');
+        if (!oldP || !newP || !confirmP) { showToast('Semua field wajib diisi.', 'error'); return; }
+        if (newP !== confirmP) { showToast('Konfirmasi password baru tidak sama.', 'error'); return; }
+        showLoading('Menyimpan...');
+        api('changePassword', oldP, newP).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); Modal.close(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      });
+    },
+
+    buildSidebar: function () {
+      var role = App.user.role;
+      var nav = document.getElementById('sidebarNav');
+      var html = '';
+      MENU.forEach(function (item) {
+        if (item.module && !hasAccess(role, item.module, item.level || 1)) return;
+        if (item.children) {
+          var visibleChildren = item.children.filter(function (c) { return hasAccess(role, c.module, c.level || 1); });
+          if (visibleChildren.length === 0) return;
+          html += '<div class="nav-group">' +
+            '<div class="nav-parent" data-group="' + item.key + '"><span style="display:flex;align-items:center;gap:11px;"><i data-lucide="' + item.icon + '"></i>' + item.label + '</span><i data-lucide="chevron-down" class="chev"></i></div>' +
+            '<div class="nav-children" data-children="' + item.key + '">' +
+            visibleChildren.map(function (c) {
+              return '<a class="nav-link" data-route="' + c.route + '"><i data-lucide="' + c.icon + '"></i>' + c.label + '</a>';
+            }).join('') + '</div></div>';
+        } else {
+          html += '<a class="nav-link" data-route="' + item.route + '"><i data-lucide="' + item.icon + '"></i>' + item.label + '</a>';
+        }
+      });
+      nav.innerHTML = html;
+      if (window.lucide) lucide.createIcons();
+
+      nav.querySelectorAll('.nav-parent').forEach(function (el) {
+        el.addEventListener('click', function () {
+          el.classList.toggle('open');
+          nav.querySelector('[data-children="' + el.getAttribute('data-group') + '"]').classList.toggle('open');
+        });
+      });
+      nav.querySelectorAll('.nav-link').forEach(function (el) {
+        el.addEventListener('click', function () {
+          window.location.hash = el.getAttribute('data-route');
+          document.getElementById('sidebar').classList.remove('open');
+          document.getElementById('sidebarOverlay').classList.remove('show');
+        });
+      });
+    },
+
+    handleRoute: function () {
+      var hash = window.location.hash.replace('#', '') || '/dashboard';
+      var route = ROUTES[hash];
+      if (!route || !hasAccess(App.user.role, route.module, route.level || 1)) {
+        window.location.hash = '#/dashboard';
+        hash = '/dashboard';
+        route = ROUTES['/dashboard'];
+      }
+      document.getElementById('topbarTitle').textContent = route.title;
+      document.querySelectorAll('.nav-link').forEach(function (el) {
+        el.classList.toggle('active', el.getAttribute('data-route') === '#' + hash);
+      });
+      document.querySelectorAll('.nav-parent').forEach(function (el) { el.classList.remove('open'); });
+      document.querySelectorAll('.nav-children').forEach(function (el) { el.classList.remove('open'); });
+      var activeLink = document.querySelector('.nav-link.active');
+      if (activeLink) {
+        var parentChildren = activeLink.closest('.nav-children');
+        if (parentChildren) {
+          parentChildren.classList.add('open');
+          var group = parentChildren.getAttribute('data-children');
+          var parentEl = document.querySelector('[data-group="' + group + '"]');
+          if (parentEl) parentEl.classList.add('open');
+        }
+      }
+      document.getElementById('pageContent').innerHTML = skeletonTable();
+      route.render();
+    }
+  };
+</script>

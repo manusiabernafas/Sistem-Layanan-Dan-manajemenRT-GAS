@@ -1,0 +1,178 @@
+<script>
+  /* =========================================================================
+     js_settings.html - Manajemen Pengguna & Pengaturan RT.
+     ========================================================================= */
+
+  var ROLE_OPTIONS = ['ADMIN', 'BENDAHARA', 'PENGURUS', 'VIEWER'];
+
+  function renderPengaturanUsersPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Manajemen Pengguna', 'Kelola akun pengurus yang dapat mengakses sistem', '<button class="btn btn-primary" onclick="UsersModule.openAdd()"><i data-lucide="user-plus"></i> Tambah Pengguna</button>') +
+      '<div class="card"><div id="usersTableWrap"><div class="skeleton" style="height:280px;"></div></div></div>';
+    if (window.lucide) lucide.createIcons();
+    UsersModule.load();
+  }
+
+  var UsersModule = {
+    load: function () {
+      var wrap = document.getElementById('usersTableWrap');
+      api('getUserList').then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var users = res.data;
+        if (users.length === 0) {
+          wrap.innerHTML = emptyStateHtml('users', 'Belum ada pengguna lain', 'Tambahkan akun pengurus RT untuk mengakses sistem.',
+            '<button class="btn btn-primary" onclick="UsersModule.openAdd()"><i data-lucide="user-plus"></i> Tambah Pengguna</button>');
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Username</th><th>Nama</th><th>Role</th><th>Status</th><th>Terakhir Login</th><th></th></tr></thead><tbody>' +
+          users.map(function (u) {
+            return '<tr><td class="font-bold">' + escapeHtml(u.username) + '</td><td>' + escapeHtml(u.nama) + '</td>' +
+              '<td><span class="badge badge-blue">' + escapeHtml(u.role) + '</span></td>' +
+              '<td><span class="badge ' + (u.status === 'Aktif' ? 'badge-green' : 'badge-gray') + '">' + escapeHtml(u.status) + '</span></td>' +
+              '<td>' + (u.last_login ? formatWaktuID(u.last_login) + ', ' + formatTanggalSingkatID(u.last_login.substring(0, 10)) : 'Belum pernah') + '</td>' +
+              '<td><div class="cell-actions">' +
+              '<button class="btn btn-ghost btn-icon btn-sm" onclick="UsersModule.openEdit(\'' + u.id + '\',\'' + jsAttr(u.nama) + '\',\'' + u.role + '\')" title="Edit"><i data-lucide="pencil"></i></button>' +
+              '<button class="btn btn-ghost btn-icon btn-sm" onclick="UsersModule.openResetPassword(\'' + u.id + '\')" title="Reset Password"><i data-lucide="key-round"></i></button>' +
+              '<button class="btn btn-ghost btn-icon btn-sm" onclick="UsersModule.toggleStatus(\'' + u.id + '\')" title="Aktif/Nonaktifkan"><i data-lucide="power"></i></button>' +
+              '</div></td></tr>';
+          }).join('') + '</tbody></table></div>';
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    openAdd: function () {
+      var body = '<form id="userForm">' +
+        '<div class="form-group"><label class="form-label">Nama Lengkap <span class="req">*</span></label><input class="form-control" id="u_nama" required></div>' +
+        '<div class="form-group"><label class="form-label">Username <span class="req">*</span></label><input class="form-control" id="u_username" required></div>' +
+        '<div class="form-group"><label class="form-label">Password <span class="req">*</span></label><input type="password" class="form-control" id="u_password" minlength="6" required></div>' +
+        '<div class="form-group"><label class="form-label">Role <span class="req">*</span></label><select class="form-control" id="u_role">' + selectOptionsHtml(ROLE_OPTIONS) + '</select></div>' +
+        '</form>';
+      Modal.open('Tambah Pengguna', body, '<button class="btn btn-outline" onclick="Modal.close()">Batal</button><button class="btn btn-primary" id="userSaveBtn"><i data-lucide="check"></i> Simpan</button>');
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('userSaveBtn').addEventListener('click', function () {
+        var payload = { nama: val('u_nama'), username: val('u_username'), password: val('u_password'), role: val('u_role') };
+        if (!payload.nama || !payload.username || !payload.password) { showToast('Mohon lengkapi field wajib.', 'error'); return; }
+        var btn = document.getElementById('userSaveBtn');
+        btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Menyimpan...';
+        api('addUser', payload).then(function (res) {
+          btn.disabled = false; btn.innerHTML = '<i data-lucide="check"></i> Simpan';
+          if (res.success) { showToast(res.message, 'success'); Modal.close(); UsersModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { btn.disabled = false; showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      });
+    },
+    openEdit: function (id, nama, role) {
+      var body = '<form id="userEditForm">' +
+        '<div class="form-group"><label class="form-label">Nama Lengkap <span class="req">*</span></label><input class="form-control" id="ue_nama" value="' + escapeHtml(nama) + '" required></div>' +
+        '<div class="form-group"><label class="form-label">Role <span class="req">*</span></label><select class="form-control" id="ue_role">' + selectOptionsHtml(ROLE_OPTIONS, role) + '</select></div>' +
+        '</form>';
+      Modal.open('Edit Pengguna', body, '<button class="btn btn-outline" onclick="Modal.close()">Batal</button><button class="btn btn-primary" id="userEditSaveBtn"><i data-lucide="check"></i> Simpan</button>');
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('userEditSaveBtn').addEventListener('click', function () {
+        var payload = { nama: val('ue_nama'), role: val('ue_role') };
+        showLoading('Menyimpan...');
+        api('updateUser', id, payload).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); Modal.close(); UsersModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      });
+    },
+    openResetPassword: function (id) {
+      var body = '<div class="form-group"><label class="form-label">Password Baru <span class="req">*</span></label><input type="password" class="form-control" id="rp_password" minlength="6"></div>';
+      Modal.open('Reset Password', body, '<button class="btn btn-outline" onclick="Modal.close()">Batal</button><button class="btn btn-primary" id="rpSaveBtn"><i data-lucide="check"></i> Reset</button>', { small: true });
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('rpSaveBtn').addEventListener('click', function () {
+        var pass = val('rp_password');
+        if (String(pass).length < 6) { showToast('Password minimal 6 karakter.', 'error'); return; }
+        showLoading('Mereset password...');
+        api('resetPassword', id, pass).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); Modal.close(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      });
+    },
+    toggleStatus: function (id) {
+      Confirm.show('Status aktif pengguna ini akan diubah.', function () {
+        showLoading('Memperbarui status...');
+        api('toggleUserStatus', id).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); UsersModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      }, { title: 'Ubah status pengguna?', okLabel: 'Ya, Ubah' });
+    }
+  };
+
+  /* ------------------------------- Pengaturan RT ------------------------------- */
+  function renderPengaturanRtPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Pengaturan RT', 'Konfigurasi identitas wilayah, pengurus, dan nominal jimpitan', '') +
+      '<div id="rtSettingsWrap"><div class="skeleton" style="height:420px;"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    api('getSettings').then(function (res) {
+      var wrap = document.getElementById('rtSettingsWrap');
+      if (!res.success) { wrap.innerHTML = '<div class="card">' + escapeHtml(res.message) + '</div>'; return; }
+      var s = res.data;
+      wrap.innerHTML = '<form id="rtSettingsForm">' +
+        '<div class="card" style="margin-bottom:18px;"><div class="card-title">Identitas Wilayah</div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Nama RT</label><input class="form-control" id="s_rt_name" value="' + escapeHtml(s.rt_name) + '"></div>' +
+        '<div class="form-group"><label class="form-label">Nama RW</label><input class="form-control" id="s_rw_name" value="' + escapeHtml(s.rw_name) + '"></div></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Padukuhan/Dusun</label><input class="form-control" id="s_dusun" value="' + escapeHtml(s.dusun) + '"></div>' +
+        '<div class="form-group"><label class="form-label">Kalurahan/Desa</label><input class="form-control" id="s_desa" value="' + escapeHtml(s.desa) + '"></div></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Kapanewon/Kecamatan</label><input class="form-control" id="s_kecamatan" value="' + escapeHtml(s.kecamatan) + '"></div>' +
+        '<div class="form-group"><label class="form-label">Kabupaten</label><input class="form-control" id="s_kabupaten" value="' + escapeHtml(s.kabupaten) + '"></div></div>' +
+        '<div class="form-group"><label class="form-label">Provinsi</label><input class="form-control" id="s_provinsi" value="' + escapeHtml(s.provinsi) + '"></div></div>' +
+
+        '<div class="card" style="margin-bottom:18px;"><div class="card-title">Pengurus RT</div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Nama Ketua RT</label><input class="form-control" id="s_nama_ketua" value="' + escapeHtml(s.nama_ketua) + '"></div>' +
+        '<div class="form-group"><label class="form-label">Nama Bendahara</label><input class="form-control" id="s_nama_bendahara" value="' + escapeHtml(s.nama_bendahara) + '"></div></div>' +
+        '<div class="form-group"><label class="form-label">Nama Sekretaris</label><input class="form-control" id="s_nama_sekretaris" value="' + escapeHtml(s.nama_sekretaris) + '"></div></div>' +
+
+        '<div class="card" style="margin-bottom:18px;"><div class="card-title">Konfigurasi Jimpitan &amp; Kas</div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Nominal Jimpitan Default (Rp)</label><input type="number" class="form-control" id="s_jimpitan_nominal" min="0" value="' + Number(s.jimpitan_nominal || 0) + '"></div>' +
+        '<div class="form-group"><label class="form-label">Saldo Awal Kas (Rp)</label><input type="number" class="form-control" id="s_saldo_awal_kas" min="0" value="' + Number(s.saldo_awal_kas || 0) + '"></div></div>' +
+        '<div class="form-hint">Saldo Kas selanjutnya dihitung otomatis dari seluruh transaksi pemasukan &amp; pengeluaran.</div></div>' +
+
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+        '<button type="button" class="btn btn-outline" onclick="SettingsModule.seedDemo()"><i data-lucide="sparkles"></i> Isi Data Contoh (DEMO)</button>' +
+        '<button type="submit" class="btn btn-primary" id="rtSettingsSaveBtn"><i data-lucide="check"></i> Simpan Pengaturan</button>' +
+        '</div></form>';
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('rtSettingsForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        SettingsModule.save();
+      });
+    });
+  }
+
+  var SettingsModule = {
+    save: function () {
+      var payload = {
+        rt_name: val('s_rt_name'), rw_name: val('s_rw_name'), dusun: val('s_dusun'), desa: val('s_desa'),
+        kecamatan: val('s_kecamatan'), kabupaten: val('s_kabupaten'), provinsi: val('s_provinsi'),
+        nama_ketua: val('s_nama_ketua'), nama_bendahara: val('s_nama_bendahara'), nama_sekretaris: val('s_nama_sekretaris'),
+        jimpitan_nominal: val('s_jimpitan_nominal'), saldo_awal_kas: val('s_saldo_awal_kas')
+      };
+      var btn = document.getElementById('rtSettingsSaveBtn');
+      btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Menyimpan...';
+      api('updateSettings', payload).then(function (res) {
+        btn.disabled = false; btn.innerHTML = '<i data-lucide="check"></i> Simpan Pengaturan';
+        if (window.lucide) lucide.createIcons();
+        if (res.success) { showToast(res.message, 'success'); refreshSettingsCache(); }
+        else showToast(res.message, 'error');
+      }).catch(function () { btn.disabled = false; showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    },
+    seedDemo: function () {
+      Confirm.show('Data contoh (ditandai DEMO) akan ditambahkan ke warga, jimpitan, kas, dan kegiatan. Lanjutkan?', function () {
+        showLoading('Menambahkan data contoh...');
+        api('seedDemoData').then(function (res) {
+          hideLoading();
+          if (res.success) showToast(res.message, 'success');
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      }, { title: 'Isi data contoh?', okLabel: 'Ya, Isi Data' });
+    }
+  };
+</script>

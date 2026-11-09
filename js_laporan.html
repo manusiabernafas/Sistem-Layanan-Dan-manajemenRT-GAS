@@ -1,0 +1,125 @@
+<script>
+  /* =========================================================================
+     js_laporan.html - Laporan Warga & Laporan Kegiatan.
+     (Laporan Jimpitan memakai renderJimpitanRekapPage, Laporan Keuangan
+     memakai renderLaporanKeuanganPage dari js_kas.html - sudah lengkap dengan
+     filter, export CSV, dan cetak.)
+     ========================================================================= */
+
+  function renderLaporanWargaPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Laporan Warga', 'Ringkasan demografi warga RT 05 Kwarasan', '') +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:14px;">' +
+      '<button class="btn btn-outline btn-sm" onclick="LaporanWargaModule.exportCsv()"><i data-lucide="download"></i> Export CSV</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="LaporanWargaModule.print()"><i data-lucide="printer"></i> Cetak</button></div>' +
+      '<div id="lwContent"><div class="skeleton" style="height:320px;"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    LaporanWargaModule.load();
+  }
+
+  var LaporanWargaModule = {
+    load: function () {
+      var el = document.getElementById('lwContent');
+      api('getLaporanWarga').then(function (res) {
+        if (!res.success) { el.innerHTML = '<div class="card">' + escapeHtml(res.message) + '</div>'; return; }
+        var d = res.data;
+        el.innerHTML =
+          '<div class="grid grid-4" style="margin-bottom:18px;">' +
+          statCard('users', 'blue', 'Total Warga Aktif', d.total_warga) +
+          statCard('home', 'green', 'Total Kepala Keluarga', d.total_kk) +
+          statCard('baby', 'yellow', 'Anak-anak (<17 th)', d.anak_anak) +
+          statCard('heart-handshake', 'pink', 'Lansia (60+ th)', d.lansia) +
+          '</div>' +
+          '<div class="grid grid-2">' +
+          '<div class="card"><div class="card-title">Komposisi Jenis Kelamin</div><div id="chartGender" style="width:100%;height:240px;"></div></div>' +
+          '<div class="card"><div class="card-title">Status Warga</div>' +
+          detailRow('Laki-laki', d.laki_laki + ' orang') + detailRow('Perempuan', d.perempuan + ' orang') +
+          detailRow('Pendatang', d.pendatang + ' orang') + detailRow('Warga Pindah', d.warga_pindah + ' orang') +
+          detailRow('Warga Meninggal', d.warga_meninggal + ' orang') + '</div></div>';
+        if (window.lucide) lucide.createIcons();
+
+        try {
+          if (window.google && google.charts && typeof google.charts.load === 'function') {
+            google.charts.load('current', { packages: ['corechart'] });
+            google.charts.setOnLoadCallback(function () {
+              try {
+                var dt = new google.visualization.DataTable();
+                dt.addColumn('string', 'Jenis Kelamin'); dt.addColumn('number', 'Jumlah');
+                dt.addRow(['Laki-laki', d.laki_laki]); dt.addRow(['Perempuan', d.perempuan]);
+                new google.visualization.PieChart(document.getElementById('chartGender')).draw(dt, {
+                  colors: ['#7C9CB5', '#F3DDE5'], chartArea: { width: '90%', height: '85%' },
+                  legend: { position: 'bottom', textStyle: { color: '#667085', fontSize: 12 } },
+                  backgroundColor: 'transparent', fontName: 'Plus Jakarta Sans'
+                });
+              } catch (drawErr) {
+                console.error('[laporan-warga] gagal menggambar grafik:', drawErr);
+              }
+            });
+          }
+        } catch (loadErr) {
+          console.error('[laporan-warga] gagal load Google Charts:', loadErr);
+        }
+      });
+    },
+    exportCsv: function () {
+      showLoading('Menyiapkan file CSV...');
+      api('exportCSV', 'warga', {}).then(function (res) {
+        hideLoading();
+        if (res.success) { downloadCSV(res.data.content, res.data.filename); showToast('Export berhasil.', 'success'); }
+        else showToast(res.message, 'error');
+      }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    },
+    print: function () { triggerPrint(printHeaderDefault('Laporan Data Warga', formatTanggalID(todayInputValue()))); }
+  };
+
+  /* ------------------------------- Laporan Kegiatan ------------------------------- */
+  var LaporanKegiatanState = { status: '', bulan: '' };
+
+  function renderLaporanKegiatanPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Laporan Kegiatan', 'Rekapitulasi kegiatan dan realisasi anggaran RT', '') +
+      '<div class="card" style="margin-bottom:18px;"><div class="toolbar"><div class="toolbar-left">' +
+      '<select class="filter-select" id="lgStatusFilter"><option value="">Semua Status</option>' + selectOptionsHtml(KEGIATAN_STATUS_OPTIONS, LaporanKegiatanState.status) + '</select>' +
+      '<input type="month" class="filter-select" id="lgBulanInput" value="' + LaporanKegiatanState.bulan + '">' +
+      '</div><div style="display:flex;gap:8px;"><button class="btn btn-outline btn-sm" onclick="LaporanKegiatanModule.exportCsv()"><i data-lucide="download"></i> Export CSV</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="LaporanKegiatanModule.print()"><i data-lucide="printer"></i> Cetak</button></div></div></div>' +
+      '<div id="lgContent"><div class="skeleton" style="height:320px;"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    document.getElementById('lgStatusFilter').addEventListener('change', function (e) { LaporanKegiatanState.status = e.target.value; LaporanKegiatanModule.load(); });
+    document.getElementById('lgBulanInput').addEventListener('change', function (e) { LaporanKegiatanState.bulan = e.target.value; LaporanKegiatanModule.load(); });
+    LaporanKegiatanModule.load();
+  }
+
+  var LaporanKegiatanModule = {
+    load: function () {
+      var el = document.getElementById('lgContent');
+      api('getLaporanKegiatan', LaporanKegiatanState).then(function (res) {
+        if (!res.success) { el.innerHTML = '<div class="card">' + escapeHtml(res.message) + '</div>'; return; }
+        var d = res.data;
+        var summary = '<div class="grid grid-4" style="margin-bottom:18px;">' +
+          statCard('calendar-days', 'blue', 'Total Kegiatan', d.total_kegiatan) +
+          statCard('clock', 'yellow', 'Rencana/Berjalan', (d.by_status.Rencana || 0) + (d.by_status.Berjalan || 0)) +
+          statCard('check-circle', 'green', 'Selesai', d.by_status.Selesai || 0) +
+          statCard('wallet', 'pink', 'Total Anggaran', formatRupiah(d.total_anggaran)) + '</div>';
+        var table = '<div class="card"><div class="card-title">Detail Kegiatan</div>' +
+          (d.list.length === 0 ? emptyStateHtml('calendar-days', 'Belum ada kegiatan', 'Tidak ada kegiatan pada filter ini.', '') :
+            '<div class="table-wrap"><table class="data-table"><thead><tr><th>Nama Kegiatan</th><th>Tanggal</th><th>Status</th><th class="text-right">Anggaran</th><th class="text-right">Realisasi</th></tr></thead><tbody>' +
+              d.list.map(function (k) {
+                return '<tr><td class="font-bold">' + escapeHtml(k.nama_kegiatan) + '</td><td>' + formatTanggalSingkatID(k.tanggal) + '</td>' +
+                  '<td>' + kegiatanStatusBadge(k.status) + '</td><td class="text-right">' + formatRupiah(k.anggaran) + '</td><td class="text-right">' + formatRupiah(k.realisasi) + '</td></tr>';
+              }).join('') + '</tbody></table></div>') + '</div>';
+        el.innerHTML = summary + table;
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    exportCsv: function () {
+      showLoading('Menyiapkan file CSV...');
+      api('exportCSV', 'kegiatan', {}).then(function (res) {
+        hideLoading();
+        if (res.success) { downloadCSV(res.data.content, res.data.filename); showToast('Export berhasil.', 'success'); }
+        else showToast(res.message, 'error');
+      }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    },
+    print: function () { triggerPrint(printHeaderDefault('Laporan Kegiatan', formatTanggalID(todayInputValue()))); }
+  };
+</script>

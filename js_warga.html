@@ -1,0 +1,335 @@
+<script>
+  /* =========================================================================
+     js_warga.html - Daftar Warga, Kepala Keluarga, Mutasi Warga.
+     ========================================================================= */
+
+  var WargaState = { page: 1, pageSize: 10, search: '', status_warga: '', jenis_kelamin: '' };
+  var KeluargaState = { page: 1, pageSize: 10, search: '' };
+  var MutasiState = { page: 1, pageSize: 10, jenis_mutasi: '', search: '' };
+
+  var JK_OPTIONS = ['Laki-laki', 'Perempuan'];
+  var STATUS_PERKAWINAN_OPTIONS = ['Belum Kawin', 'Kawin', 'Cerai Hidup', 'Cerai Mati'];
+  var AGAMA_OPTIONS = ['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Khonghucu', 'Lainnya'];
+  var STATUS_KELUARGA_OPTIONS = ['Kepala Keluarga', 'Istri', 'Suami', 'Anak', 'Orang Tua', 'Famili Lain', 'Lainnya'];
+  var STATUS_WARGA_OPTIONS = ['Tetap', 'Pendatang', 'Pindah', 'Meninggal'];
+
+  function selectOptionsHtml(options, selected) {
+    return options.map(function (o) { return '<option value="' + o + '" ' + (o === selected ? 'selected' : '') + '>' + o + '</option>'; }).join('');
+  }
+
+  function badgeForStatusWarga(status) {
+    var map = { Tetap: 'green', Pendatang: 'blue', Pindah: 'yellow', Meninggal: 'gray' };
+    return '<span class="badge badge-' + (map[status] || 'gray') + '">' + escapeHtml(status) + '</span>';
+  }
+
+  /* ------------------------------- Daftar Warga ------------------------------- */
+  function renderWargaDaftarPage() {
+    var canManage = hasAccess(App.user.role, 'warga', 2);
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Daftar Warga', 'Kelola data warga RT 05 Kwarasan', canManage ?
+      '<button class="btn btn-primary" onclick="WargaModule.openAdd()"><i data-lucide="user-plus"></i> Tambah Warga</button>' : '') +
+      '<div class="card">' +
+      '<div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="wargaSearchInput" placeholder="Cari nama warga, no KK, alamat..." value="' + escapeHtml(WargaState.search) + '"></div>' +
+      '<select class="filter-select" id="wargaStatusFilter"><option value="">Semua Status</option>' + selectOptionsHtml(STATUS_WARGA_OPTIONS, WargaState.status_warga) + '</select>' +
+      '<select class="filter-select" id="wargaJkFilter"><option value="">Semua Gender</option>' + selectOptionsHtml(JK_OPTIONS, WargaState.jenis_kelamin) + '</select>' +
+      '</div><button class="btn btn-outline btn-sm" onclick="WargaModule.exportCsv()"><i data-lucide="download"></i> Export CSV</button></div>' +
+      '<div id="wargaTableWrap"><div class="skeleton" style="height:260px;"></div></div>' +
+      '<div id="wargaPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+
+    document.getElementById('wargaSearchInput').addEventListener('input', debounce(function (e) {
+      WargaState.search = e.target.value; WargaState.page = 1; WargaModule.load();
+    }, 350));
+    document.getElementById('wargaStatusFilter').addEventListener('change', function (e) {
+      WargaState.status_warga = e.target.value; WargaState.page = 1; WargaModule.load();
+    });
+    document.getElementById('wargaJkFilter').addEventListener('change', function (e) {
+      WargaState.jenis_kelamin = e.target.value; WargaState.page = 1; WargaModule.load();
+    });
+    WargaModule.load();
+  }
+
+  var WargaModule = {
+    load: function () {
+      var wrap = document.getElementById('wargaTableWrap');
+      api('getWargaList', { search: WargaState.search, status_warga: WargaState.status_warga, jenis_kelamin: WargaState.jenis_kelamin, page: WargaState.page, pageSize: WargaState.pageSize })
+        .then(function (res) {
+          if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+          var d = res.data;
+          var canManage = hasAccess(App.user.role, 'warga', 2);
+          if (d.total === 0 && !WargaState.search && !WargaState.status_warga && !WargaState.jenis_kelamin) {
+            wrap.innerHTML = emptyStateHtml('users', 'Belum ada data warga', 'Mulai dengan menambahkan data warga pertama.',
+              canManage ? '<button class="btn btn-primary" onclick="WargaModule.openAdd()"><i data-lucide="user-plus"></i> Tambah Warga</button>' : '');
+            document.getElementById('wargaPagination').innerHTML = '';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+          if (d.data.length === 0) {
+            wrap.innerHTML = emptyStateHtml('search-x', 'Data tidak ditemukan', 'Coba ubah kata kunci pencarian atau filter.', '');
+            document.getElementById('wargaPagination').innerHTML = '';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+          wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+            '<th>No KK</th><th>Nama Lengkap</th><th>JK</th><th>Status Keluarga</th><th>Alamat</th><th>Status</th><th></th>' +
+            '</tr></thead><tbody>' +
+            d.data.map(function (w) {
+              return '<tr><td>' + escapeHtml(w.no_kk) + '</td>' +
+                '<td class="font-bold">' + escapeHtml(w.nama_lengkap) + '<div class="text-muted" style="font-size:11.5px;">NIK ' + escapeHtml(w.nik) + '</div></td>' +
+                '<td>' + escapeHtml(w.jenis_kelamin) + '</td>' +
+                '<td>' + escapeHtml(w.status_dalam_keluarga) + '</td>' +
+                '<td>' + escapeHtml(w.alamat) + '</td>' +
+                '<td>' + badgeForStatusWarga(w.status_warga) + '</td>' +
+                '<td><div class="cell-actions">' +
+                '<button class="btn btn-ghost btn-icon btn-sm" onclick="WargaModule.openDetail(\'' + w.id + '\')" title="Detail"><i data-lucide="eye"></i></button>' +
+                (canManage ? '<button class="btn btn-ghost btn-icon btn-sm" onclick="WargaModule.openEdit(\'' + w.id + '\')" title="Edit"><i data-lucide="pencil"></i></button>' +
+                  '<button class="btn btn-ghost btn-icon btn-sm" onclick="WargaModule.confirmDelete(\'' + w.id + '\',\'' + jsAttr(w.nama_lengkap) + '\')" title="Hapus"><i data-lucide="trash-2" style="color:var(--danger);"></i></button>' : '') +
+                '</div></td></tr>';
+            }).join('') + '</tbody></table></div>';
+          document.getElementById('wargaPagination').innerHTML = renderPaginationHtml(d, 'WargaModule.goToPage');
+          if (window.lucide) lucide.createIcons();
+        });
+    },
+    goToPage: function (p) { WargaState.page = p; WargaModule.load(); },
+
+    openAdd: function () { WargaModule.openForm(null); },
+    openEdit: function (id) {
+      api('getWargaDetail', id).then(function (res) {
+        if (!res.success) { showToast(res.message, 'error'); return; }
+        WargaModule.openForm(res.data);
+      });
+    },
+    openForm: function (data) {
+      var isEdit = !!data;
+      data = data || {};
+      var body =
+        '<form id="wargaForm">' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">No KK <span class="req">*</span></label><input class="form-control" id="f_no_kk" value="' + escapeHtml(data.no_kk || '') + '" required></div>' +
+        '<div class="form-group"><label class="form-label">NIK <span class="req">*</span></label><input class="form-control" id="f_nik" value="' + escapeHtml(data.nik || '') + '" required maxlength="16"></div></div>' +
+        '<div class="form-group"><label class="form-label">Nama Lengkap <span class="req">*</span></label><input class="form-control" id="f_nama_lengkap" value="' + escapeHtml(data.nama_lengkap || '') + '" required></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Jenis Kelamin <span class="req">*</span></label><select class="form-control" id="f_jenis_kelamin">' + selectOptionsHtml(JK_OPTIONS, data.jenis_kelamin) + '</select></div>' +
+        '<div class="form-group"><label class="form-label">Status Dalam Keluarga <span class="req">*</span></label><select class="form-control" id="f_status_dalam_keluarga">' + selectOptionsHtml(STATUS_KELUARGA_OPTIONS, data.status_dalam_keluarga) + '</select></div></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Tempat Lahir</label><input class="form-control" id="f_tempat_lahir" value="' + escapeHtml(data.tempat_lahir || '') + '"></div>' +
+        '<div class="form-group"><label class="form-label">Tanggal Lahir</label><input type="date" class="form-control" id="f_tanggal_lahir" value="' + escapeHtml(data.tanggal_lahir || '') + '"></div></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Status Perkawinan</label><select class="form-control" id="f_status_perkawinan">' + selectOptionsHtml(STATUS_PERKAWINAN_OPTIONS, data.status_perkawinan) + '</select></div>' +
+        '<div class="form-group"><label class="form-label">Agama</label><select class="form-control" id="f_agama">' + selectOptionsHtml(AGAMA_OPTIONS, data.agama) + '</select></div></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">Pendidikan</label><input class="form-control" id="f_pendidikan" value="' + escapeHtml(data.pendidikan || '') + '"></div>' +
+        '<div class="form-group"><label class="form-label">Pekerjaan</label><input class="form-control" id="f_pekerjaan" value="' + escapeHtml(data.pekerjaan || '') + '"></div></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">No HP</label><input class="form-control" id="f_no_hp" value="' + escapeHtml(data.no_hp || '') + '"></div>' +
+        '<div class="form-group"><label class="form-label">Status Warga <span class="req">*</span></label><select class="form-control" id="f_status_warga">' + selectOptionsHtml(STATUS_WARGA_OPTIONS, data.status_warga || 'Tetap') + '</select></div></div>' +
+        '<div class="form-group"><label class="form-label">Alamat <span class="req">*</span></label><textarea class="form-control" id="f_alamat" rows="2" required>' + escapeHtml(data.alamat || '') + '</textarea></div>' +
+        '<div class="form-row"><div class="form-group"><label class="form-label">RT</label><input class="form-control" id="f_rt" value="' + escapeHtml(data.rt || '05') + '"></div>' +
+        '<div class="form-group"><label class="form-label">RW</label><input class="form-control" id="f_rw" value="' + escapeHtml(data.rw || '') + '"></div></div>' +
+        '<div class="form-group"><label class="form-label">Keterangan</label><textarea class="form-control" id="f_keterangan" rows="2">' + escapeHtml(data.keterangan || '') + '</textarea></div>' +
+        '</form>';
+      Modal.open(isEdit ? 'Edit Data Warga' : 'Tambah Warga', body,
+        '<button class="btn btn-outline" onclick="Modal.close()">Batal</button>' +
+        '<button class="btn btn-primary" id="wargaSaveBtn"><i data-lucide="check"></i> Simpan</button>');
+      document.getElementById('wargaSaveBtn').addEventListener('click', function () { WargaModule.save(isEdit ? data.id : null); });
+    },
+    save: function (id) {
+      var payload = {
+        no_kk: val('f_no_kk'), nik: val('f_nik'), nama_lengkap: val('f_nama_lengkap'),
+        jenis_kelamin: val('f_jenis_kelamin'), tempat_lahir: val('f_tempat_lahir'), tanggal_lahir: val('f_tanggal_lahir'),
+        status_perkawinan: val('f_status_perkawinan'), agama: val('f_agama'), pendidikan: val('f_pendidikan'),
+        pekerjaan: val('f_pekerjaan'), status_dalam_keluarga: val('f_status_dalam_keluarga'), no_hp: val('f_no_hp'),
+        alamat: val('f_alamat'), rt: val('f_rt'), rw: val('f_rw'), status_warga: val('f_status_warga'),
+        keterangan: val('f_keterangan')
+      };
+      if (!payload.no_kk || !payload.nik || !payload.nama_lengkap || !payload.alamat) {
+        showToast('Mohon lengkapi field wajib.', 'error'); return;
+      }
+      var btn = document.getElementById('wargaSaveBtn');
+      btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Menyimpan...';
+      var call = id ? api('updateWarga', id, payload) : api('addWarga', payload);
+      call.then(function (res) {
+        btn.disabled = false; btn.innerHTML = '<i data-lucide="check"></i> Simpan';
+        if (res.success) { showToast(res.message, 'success'); Modal.close(); WargaModule.load(); }
+        else showToast(res.message, 'error');
+      }).catch(function () { btn.disabled = false; showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    },
+    openDetail: function (id) {
+      api('getWargaDetail', id).then(function (res) {
+        if (!res.success) { showToast(res.message, 'error'); return; }
+        var w = res.data;
+        var rows = [
+          ['No KK', w.no_kk], ['NIK', w.nik], ['Nama Lengkap', w.nama_lengkap], ['Jenis Kelamin', w.jenis_kelamin],
+          ['Tempat, Tanggal Lahir', (w.tempat_lahir || '-') + ', ' + formatTanggalID(w.tanggal_lahir)],
+          ['Status Perkawinan', w.status_perkawinan || '-'], ['Agama', w.agama || '-'], ['Pendidikan', w.pendidikan || '-'],
+          ['Pekerjaan', w.pekerjaan || '-'], ['Status Dalam Keluarga', w.status_dalam_keluarga],
+          ['No HP', w.no_hp || '-'], ['Alamat', w.alamat + ' RT ' + w.rt + '/' + w.rw],
+          ['Status Warga', w.status_warga], ['Keterangan', w.keterangan || '-']
+        ];
+        var body = '<div>' + rows.map(function (r) {
+          return '<div style="display:flex;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">' +
+            '<div style="width:170px;color:var(--muted);flex-shrink:0;">' + r[0] + '</div><div class="font-bold">' + escapeHtml(String(r[1])) + '</div></div>';
+        }).join('') + '</div>';
+        Modal.open('Detail Warga', body, '<button class="btn btn-outline" onclick="Modal.close()">Tutup</button>');
+      });
+    },
+    confirmDelete: function (id, nama) {
+      Confirm.show('Data warga "' + nama + '" akan dihapus permanen dan tidak dapat dikembalikan.', function () {
+        showLoading('Menghapus data...');
+        api('deleteWarga', id).then(function (res) {
+          hideLoading();
+          if (res.success) { showToast(res.message, 'success'); WargaModule.load(); }
+          else showToast(res.message, 'error');
+        }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+      }, { title: 'Hapus data warga?' });
+    },
+    exportCsv: function () {
+      showLoading('Menyiapkan file CSV...');
+      api('exportCSV', 'warga', {}).then(function (res) {
+        hideLoading();
+        if (res.success) { downloadCSV(res.data.content, res.data.filename); showToast('Export berhasil.', 'success'); }
+        else showToast(res.message, 'error');
+      }).catch(function () { hideLoading(); showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    }
+  };
+
+  /* ------------------------------- Kepala Keluarga ------------------------------- */
+  function renderWargaKeluargaPage() {
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Daftar Kepala Keluarga', 'Ringkasan per Kartu Keluarga di RT 05 Kwarasan', '') +
+      '<div class="card"><div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="keluargaSearchInput" placeholder="Cari nama kepala keluarga / no KK..." value="' + escapeHtml(KeluargaState.search) + '"></div>' +
+      '</div></div><div id="keluargaTableWrap"><div class="skeleton" style="height:260px;"></div></div><div id="keluargaPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+    document.getElementById('keluargaSearchInput').addEventListener('input', debounce(function (e) {
+      KeluargaState.search = e.target.value; KeluargaState.page = 1; KeluargaModule.load();
+    }, 350));
+    KeluargaModule.load();
+  }
+
+  var KeluargaModule = {
+    load: function () {
+      var wrap = document.getElementById('keluargaTableWrap');
+      api('getKeluargaList', { search: KeluargaState.search, page: KeluargaState.page, pageSize: KeluargaState.pageSize }).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var d = res.data;
+        if (d.total === 0) {
+          wrap.innerHTML = emptyStateHtml('home', 'Belum ada data keluarga', 'Data akan muncul setelah warga ditambahkan.', '');
+          document.getElementById('keluargaPagination').innerHTML = '';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+          '<th>No KK</th><th>Kepala Keluarga</th><th>Jml Anggota</th><th>Alamat</th><th>No HP</th><th>Jimpitan Bulan Ini</th><th></th></tr></thead><tbody>' +
+          d.data.map(function (g) {
+            return '<tr><td>' + escapeHtml(g.no_kk) + '</td><td class="font-bold">' + escapeHtml(g.nama_kepala_keluarga) + '</td>' +
+              '<td>' + g.jumlah_anggota + ' orang</td><td>' + escapeHtml(g.alamat) + '</td><td>' + escapeHtml(g.no_hp || '-') + '</td>' +
+              '<td><span class="badge ' + (g.status_jimpitan_bulan_ini === 'Sudah Setor' ? 'badge-green' : 'badge-yellow') + '">' + g.status_jimpitan_bulan_ini + '</span></td>' +
+              '<td><button class="btn btn-ghost btn-icon btn-sm" onclick="KeluargaModule.openDetail(\'' + g.no_kk + '\')"><i data-lucide="eye"></i></button></td></tr>';
+          }).join('') + '</tbody></table></div>';
+        document.getElementById('keluargaPagination').innerHTML = renderPaginationHtml(d, 'KeluargaModule.goToPage');
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    goToPage: function (p) { KeluargaState.page = p; KeluargaModule.load(); },
+    openDetail: function (no_kk) {
+      api('getKeluargaDetail', no_kk).then(function (res) {
+        if (!res.success) { showToast(res.message, 'error'); return; }
+        var body = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Nama</th><th>Status</th><th>JK</th><th>NIK</th></tr></thead><tbody>' +
+          res.data.anggota.map(function (a) {
+            return '<tr><td class="font-bold">' + escapeHtml(a.nama_lengkap) + '</td><td>' + escapeHtml(a.status_dalam_keluarga) + '</td>' +
+              '<td>' + escapeHtml(a.jenis_kelamin) + '</td><td>' + escapeHtml(a.nik) + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+        Modal.open('Anggota Keluarga - ' + no_kk, body, '<button class="btn btn-outline" onclick="Modal.close()">Tutup</button>');
+      });
+    }
+  };
+
+  /* ------------------------------- Mutasi Warga ------------------------------- */
+  var JENIS_MUTASI_OPTIONS = ['Masuk', 'Keluar', 'Pindah', 'Meninggal'];
+
+  function renderWargaMutasiPage() {
+    var canManage = hasAccess(App.user.role, 'warga', 2);
+    var container = document.getElementById('pageContent');
+    container.innerHTML = pageHeaderHtml('Mutasi Warga', 'Pencatatan warga masuk, keluar, pindah, dan meninggal', canManage ?
+      '<button class="btn btn-primary" onclick="MutasiModule.openAdd()"><i data-lucide="shuffle"></i> Catat Mutasi</button>' : '') +
+      '<div class="grid grid-4" id="mutasiStatsWrap" style="margin-bottom:18px;"><div class="skeleton" style="height:92px;"></div><div class="skeleton" style="height:92px;"></div></div>' +
+      '<div class="card"><div class="toolbar"><div class="toolbar-left">' +
+      '<div class="search-box"><i data-lucide="search"></i><input type="text" id="mutasiSearchInput" placeholder="Cari nama warga..." value="' + escapeHtml(MutasiState.search) + '"></div>' +
+      '<select class="filter-select" id="mutasiJenisFilter"><option value="">Semua Jenis</option>' + selectOptionsHtml(JENIS_MUTASI_OPTIONS, MutasiState.jenis_mutasi) + '</select>' +
+      '</div></div><div id="mutasiTableWrap"><div class="skeleton" style="height:220px;"></div></div><div id="mutasiPagination"></div></div>';
+    if (window.lucide) lucide.createIcons();
+
+    document.getElementById('mutasiSearchInput').addEventListener('input', debounce(function (e) {
+      MutasiState.search = e.target.value; MutasiState.page = 1; MutasiModule.load();
+    }, 350));
+    document.getElementById('mutasiJenisFilter').addEventListener('change', function (e) {
+      MutasiState.jenis_mutasi = e.target.value; MutasiState.page = 1; MutasiModule.load();
+    });
+
+    api('getMutasiDashboard').then(function (res) {
+      if (!res.success) return;
+      document.getElementById('mutasiStatsWrap').innerHTML =
+        statCard('log-in', 'green', 'Warga Masuk Bulan Ini', res.data.masuk_bulan_ini) +
+        statCard('log-out', 'yellow', 'Warga Keluar Bulan Ini', res.data.keluar_bulan_ini);
+      if (window.lucide) lucide.createIcons();
+    });
+    MutasiModule.load();
+  }
+
+  var MutasiModule = {
+    load: function () {
+      var wrap = document.getElementById('mutasiTableWrap');
+      api('getMutasiList', { search: MutasiState.search, jenis_mutasi: MutasiState.jenis_mutasi, page: MutasiState.page, pageSize: MutasiState.pageSize }).then(function (res) {
+        if (!res.success) { wrap.innerHTML = '<p class="text-muted">' + escapeHtml(res.message) + '</p>'; return; }
+        var d = res.data;
+        var canManage = hasAccess(App.user.role, 'warga', 2);
+        if (d.total === 0) {
+          wrap.innerHTML = emptyStateHtml('shuffle', 'Belum ada riwayat mutasi', 'Catat mutasi warga saat ada warga masuk, keluar, pindah, atau meninggal.',
+            canManage ? '<button class="btn btn-primary" onclick="MutasiModule.openAdd()"><i data-lucide="shuffle"></i> Catat Mutasi</button>' : '');
+          document.getElementById('mutasiPagination').innerHTML = '';
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+          '<th>Tanggal</th><th>Nama Warga</th><th>No KK</th><th>Jenis</th><th>Tujuan/Alasan</th><th>Dicatat Oleh</th></tr></thead><tbody>' +
+          d.data.map(function (m) {
+            return '<tr><td>' + formatTanggalSingkatID(m.tanggal) + '</td><td class="font-bold">' + escapeHtml(m.nama_warga) + '</td>' +
+              '<td>' + escapeHtml(m.no_kk) + '</td><td><span class="badge badge-blue">' + escapeHtml(m.jenis_mutasi) + '</span></td>' +
+              '<td>' + escapeHtml(m.tujuan || m.alasan || '-') + '</td><td>' + escapeHtml(m.created_by) + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+        document.getElementById('mutasiPagination').innerHTML = renderPaginationHtml(d, 'MutasiModule.goToPage');
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    goToPage: function (p) { MutasiState.page = p; MutasiModule.load(); },
+    openAdd: function () {
+      api('getWargaList', { page: 1, pageSize: 500 }).then(function (res) {
+        var wargaOptions = res.success ? res.data.data.map(function (w) { return '<option value="' + w.id + '">' + escapeHtml(w.nama_lengkap) + ' - ' + escapeHtml(w.no_kk) + '</option>'; }).join('') : '';
+        var body = '<form id="mutasiForm">' +
+          '<div class="form-group"><label class="form-label">Warga <span class="req">*</span></label><select class="form-control" id="m_warga_id"><option value="">Pilih warga...</option>' + wargaOptions + '</select></div>' +
+          '<div class="form-row"><div class="form-group"><label class="form-label">Jenis Mutasi <span class="req">*</span></label><select class="form-control" id="m_jenis_mutasi">' + selectOptionsHtml(JENIS_MUTASI_OPTIONS) + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Tanggal <span class="req">*</span></label><input type="date" class="form-control" id="m_tanggal" value="' + todayInputValue() + '"></div></div>' +
+          '<div class="form-group"><label class="form-label">Tujuan</label><input class="form-control" id="m_tujuan" placeholder="Alamat tujuan pindah (jika ada)"></div>' +
+          '<div class="form-group"><label class="form-label">Alasan</label><input class="form-control" id="m_alasan"></div>' +
+          '<div class="form-group"><label class="form-label">Keterangan</label><textarea class="form-control" id="m_keterangan" rows="2"></textarea></div></form>';
+        Modal.open('Catat Mutasi Warga', body,
+          '<button class="btn btn-outline" onclick="Modal.close()">Batal</button>' +
+          '<button class="btn btn-primary" id="mutasiSaveBtn"><i data-lucide="check"></i> Simpan</button>');
+        document.getElementById('mutasiSaveBtn').addEventListener('click', MutasiModule.save);
+      });
+    },
+    save: function () {
+      var payload = { warga_id: val('m_warga_id'), jenis_mutasi: val('m_jenis_mutasi'), tanggal: val('m_tanggal'), tujuan: val('m_tujuan'), alasan: val('m_alasan'), keterangan: val('m_keterangan') };
+      if (!payload.warga_id || !payload.jenis_mutasi || !payload.tanggal) { showToast('Mohon lengkapi field wajib.', 'error'); return; }
+      var btn = document.getElementById('mutasiSaveBtn');
+      btn.disabled = true; btn.innerHTML = '<span class="inline-spinner"></span> Menyimpan...';
+      api('addMutasi', payload).then(function (res) {
+        btn.disabled = false; btn.innerHTML = '<i data-lucide="check"></i> Simpan';
+        if (res.success) { showToast(res.message, 'success'); Modal.close(); renderWargaMutasiPage(); }
+        else showToast(res.message, 'error');
+      }).catch(function () { btn.disabled = false; showToast('Terjadi kesalahan. Silakan coba lagi.', 'error'); });
+    }
+  };
+
+  /* Helper dipakai lintas halaman */
+  function pageHeaderHtml(title, desc, actionsHtml) {
+    return '<div class="page-header"><div><h2>' + escapeHtml(title) + '</h2><div class="page-desc">' + escapeHtml(desc) + '</div></div>' +
+      (actionsHtml ? '<div class="page-actions">' + actionsHtml + '</div>' : '') + '</div>';
+  }
+</script>
